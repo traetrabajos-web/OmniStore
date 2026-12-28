@@ -623,10 +623,10 @@
                                             <i class="bi bi-currency-dollar fs-3"></i>
                                         </div>
                                         <div>
-                                            <p class="h6 mb-1 text-muted">Valor Inventario</p>
-                                            <div class="h3 mb-0 fw-bold" aria-live="polite"><span x-text="formatPrice(stats.totalValue)"></span></div>
-                                            <small class="text-info">
-                                                <i class="bi bi-graph-up"></i> Valor comercial COP
+                                            <p class="h6 mb-1 text-muted">Valor & Utilidad Inventario</p>
+                                            <div class="h4 mb-0 fw-bold" aria-live="polite"><span x-text="formatPrice(stats.totalValue)"></span></div>
+                                            <small class="text-success fw-semibold">
+                                                <i class="bi bi-graph-up-arrow"></i> Ganancia Neta: <span x-text="formatPrice(stats.totalProfitPotential)"></span> (<span x-text="stats.avgMargin + '%'"></span>)
                                             </small>
                                         </div>
                                     </div>
@@ -757,7 +757,8 @@
                                             </th>
                                             <th>Producto</th>
                                             <th @click="sortBy('category')" class="sortable cursor-pointer">Categoría</th>
-                                            <th @click="sortBy('price')" class="sortable cursor-pointer">Precio (COP)</th>
+                                            <th @click="sortBy('price')" class="sortable cursor-pointer">Precio Venta (COP)</th>
+                                            <th>Costo / Utilidad Neta</th>
                                             <th @click="sortBy('stock')" class="sortable cursor-pointer">Stock</th>
                                             <th>Estado</th>
                                             <th>Promos / Badges</th>
@@ -795,6 +796,13 @@
                                                     <template x-if="product.originalPrice && product.originalPrice > product.price">
                                                         <div><small class="text-decoration-line-through text-muted" x-text="formatPrice(product.originalPrice)"></small></div>
                                                     </template>
+                                                </td>
+                                                <td>
+                                                    <div class="small text-muted">Costo: <span x-text="formatPrice(product.costPrice || Math.round((product.price || 0) * 0.62))"></span></div>
+                                                    <div class="d-flex align-items-center gap-1 mt-1">
+                                                        <span class="badge bg-success-subtle text-success border border-success-subtle" x-text="'+' + formatPrice(product.unitProfit || Math.round((product.price || 0) * 0.38))"></span>
+                                                        <span class="badge bg-primary-subtle text-primary" x-text="(product.profitMarginPercent || 38) + '% margen'"></span>
+                                                    </div>
                                                 </td>
                                                 <td>
                                                     <span class="badge" 
@@ -1116,18 +1124,34 @@
                                                 <option value="tools">Herramientas</option>
                                             </select>
                                         </div>
-                                        <div class="col-md-6">
+                                        <div class="col-md-4">
                                             <label class="form-label fw-medium">Precio de Venta ($ COP) <span class="text-danger">*</span></label>
                                             <div class="input-group">
                                                 <span class="input-group-text">$</span>
                                                 <input type="number" class="form-control" placeholder="1299000" x-model="productForm.price" step="100" min="0" required>
                                             </div>
                                         </div>
-                                        <div class="col-md-6">
+                                        <div class="col-md-4">
+                                            <label class="form-label fw-medium">Costo Proveedor ($ COP)</label>
+                                            <div class="input-group">
+                                                <span class="input-group-text">$</span>
+                                                <input type="number" class="form-control" placeholder="805000 (Auto 62%)" x-model="productForm.costPrice" step="100" min="0">
+                                            </div>
+                                        </div>
+                                        <div class="col-md-4">
                                             <label class="form-label fw-medium">Precio Original Tachado ($ COP)</label>
                                             <div class="input-group">
                                                 <span class="input-group-text">$</span>
                                                 <input type="number" class="form-control" placeholder="1699000 (Opcional)" x-model="productForm.originalPrice" step="100" min="0">
+                                            </div>
+                                        </div>
+                                        <div class="col-12" x-show="Number(productForm.price) > 0">
+                                            <div class="p-2 px-3 rounded-3 bg-success-subtle border border-success-subtle d-flex flex-wrap justify-content-between align-items-center small">
+                                                <span><i class="bi bi-calculator-fill text-success me-1"></i> <strong>Rentabilidad Neta Estimada por Unidad:</strong></span>
+                                                <div class="d-flex gap-3">
+                                                    <span>Ganancia Neta: <strong class="text-success" x-text="'+' + formatPrice(formUnitProfit)"></strong></span>
+                                                    <span>Margen Bruto: <span class="badge bg-success" x-text="formMarginPercent + '%'"></span></span>
+                                                </div>
                                             </div>
                                         </div>
                                         <div class="col-md-6">

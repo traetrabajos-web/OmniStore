@@ -179,6 +179,13 @@
                         </ul>
                     </div>
 
+                    <!-- OmniPuntos Wallet Pill -->
+                    <button type="button" class="btn btn-warning bg-warning-subtle text-warning-emphasis border border-warning-subtle d-flex align-items-center gap-1 fw-bold px-2 py-2 rounded-3 shadow-sm" @click="openOmniPuntosModal()" title="Billetera OmniPuntos (1 Punto = $1 COP)">
+                        <span>🪙</span>
+                        <span class="small" x-text="loyaltyBalance.toLocaleString('es-CO')">25.000</span>
+                        <span class="d-none d-xl-inline small">Puntos</span>
+                    </button>
+
                     <!-- Cart Drawer Button (Offcanvas Trigger) -->
                     <button type="button" class="btn btn-outline-danger position-relative d-flex align-items-center gap-2 fw-bold px-3 py-2 rounded-3" @click="openCartDrawer()" aria-label="Ver carrito de compras">
                         <i class="bi bi-cart3 fs-5"></i>
@@ -663,9 +670,14 @@
                                             <span class="current-price" x-text="formatPrice(item.price)"></span>
                                             <span class="old-price" x-text="formatPrice(item.originalPrice)"></span>
                                             <span class="installments-text">12x de <span x-text="formatPrice(item.price / 12)"></span> sin interés</span>
-                                            <span class="badge bg-success-subtle text-success small mt-1 d-inline-block" x-show="item.hasFreeShipping">
-                                                <i class="bi bi-truck me-1"></i> Envío Gratis
-                                            </span>
+                                            <div class="d-flex flex-wrap gap-1 mt-1">
+                                                <span class="badge bg-success-subtle text-success small" x-show="item.hasFreeShipping">
+                                                    <i class="bi bi-truck me-1"></i> Envío Gratis
+                                                </span>
+                                                <span class="badge bg-warning-subtle text-warning-emphasis small" title="Recibe el 5% en OmniPuntos canjeables por dinero">
+                                                    🪙 +<span x-text="Math.round((item.price || 0) * 0.05).toLocaleString('es-CO')"></span> Puntos
+                                                </span>
+                                            </div>
                                         </div>
 
                                         <button type="button" class="add-cart-btn mt-2" @click="addToCart(item)">
@@ -882,14 +894,17 @@
             <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Cerrar"></button>
         </div>
         <div class="offcanvas-body d-flex flex-column justify-content-between p-3">
-            <!-- Free Shipping Progress Bar -->
+            <!-- Free Shipping & VIP Cashback Progress Bar -->
             <div class="free-shipping-progress" x-show="cart.length > 0">
                 <div class="d-flex justify-content-between align-items-center fs-text">
                     <span x-show="amountToFreeShipping > 0">
                         <i class="bi bi-truck text-primary me-1"></i> Agrega <strong><span x-text="formatPrice(amountToFreeShipping)"></span></strong> más para <strong>Envío Gratis</strong>
                     </span>
-                    <span class="text-success fw-bold" x-show="amountToFreeShipping <= 0">
-                        <i class="bi bi-check-circle-fill me-1"></i> ¡Tienes Envío Gratis asegurado!
+                    <span class="text-success fw-bold" x-show="amountToFreeShipping <= 0 && amountToVipCashback > 0">
+                        <i class="bi bi-check-circle-fill me-1"></i> ¡Envío Gratis! Suma <strong><span x-text="formatPrice(amountToVipCashback)"></span></strong> para <strong>8% Cashback VIP</strong>
+                    </span>
+                    <span class="text-warning-emphasis fw-bold" x-show="amountToVipCashback <= 0">
+                        <i class="bi bi-stars text-warning me-1"></i> ¡Envío Gratis + 8% Cashback VIP desbloqueado!
                     </span>
                     <span class="small text-muted" x-text="freeShippingProgressPercent + '%'"></span>
                 </div>
@@ -931,16 +946,50 @@
                         </button>
                     </div>
                 </template>
+
+                <!-- Smart Cross-Sell Combo ("Completa tu pedido con 15% OFF") -->
+                <div class="mt-3 p-2 rounded-3 border bg-body-tertiary" x-show="cart.length > 0 && crossSellSuggestions.length > 0">
+                    <div class="d-flex align-items-center justify-content-between mb-2">
+                        <span class="small fw-bold text-primary"><i class="bi bi-lightning-charge-fill text-warning me-1"></i> Llévalo en Combo con 15% OFF Extra</span>
+                        <span class="badge bg-danger-subtle text-danger" style="font-size: 0.68rem;">Oferta Carrito</span>
+                    </div>
+                    <template x-for="sug in crossSellSuggestions" :key="'sug-' + sug.id">
+                        <div class="d-flex align-items-center justify-content-between gap-2 py-1 border-top">
+                            <img :src="sug.image" :alt="sug.name" class="rounded" style="width: 38px; height: 38px; object-fit: cover;">
+                            <div class="flex-grow-1 overflow-hidden">
+                                <div class="small fw-semibold text-truncate" x-text="sug.name"></div>
+                                <div class="d-flex align-items-center gap-1">
+                                    <span class="small fw-bold text-danger" x-text="formatPrice(sug.comboPrice)"></span>
+                                    <del class="text-muted" style="font-size: 0.7rem;" x-text="formatPrice(sug.price)"></del>
+                                </div>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-outline-primary py-1 px-2 fw-bold text-nowrap" style="font-size: 0.75rem;" @click="addCrossSellCombo(sug)">
+                                + Sumar
+                            </button>
+                        </div>
+                    </template>
+                </div>
             </div>
 
-            <!-- Cart Footer: Coupon, Totals & Checkout Button -->
+            <!-- Cart Footer: OmniPuntos, Coupon, Totals & Checkout Button -->
             <div class="border-top pt-3" x-show="cart.length > 0">
+                <!-- OmniPuntos Wallet Redemption Switch -->
+                <div class="p-2 rounded-3 mb-2 border border-warning-subtle bg-warning-subtle bg-opacity-25 d-flex align-items-center justify-content-between" x-show="loyaltyBalance > 0">
+                    <div class="small">
+                        <div class="fw-bold text-warning-emphasis">🪙 Usar mis OmniPuntos (<span x-text="loyaltyBalance.toLocaleString('es-CO')"></span> disp.)</div>
+                        <div class="text-muted" style="font-size: 0.75rem;">Ahorras <strong class="text-success" x-text="formatPrice(Math.min(loyaltyBalance, Math.max(0, cartSubtotal - calculatedDiscount)))"></strong> hoy</div>
+                    </div>
+                    <div class="form-check form-switch m-0">
+                        <input class="form-check-input" type="checkbox" role="switch" id="omniPuntosSwitch" x-model="useOmniPuntos" style="cursor: pointer; width: 2.4em; height: 1.25em;">
+                    </div>
+                </div>
+
                 <!-- Promo Coupon Input -->
-                <div class="input-group input-group-sm mb-3" x-show="!appliedCoupon">
-                    <input type="text" class="form-control" placeholder="Código de cupón (Ej: OMNI10)" x-model="couponInput" aria-label="Cupón de descuento">
+                <div class="input-group input-group-sm mb-2" x-show="!appliedCoupon">
+                    <input type="text" class="form-control" placeholder="Código de cupón (Ej: OMNI10, RECUPERA10)" x-model="couponInput" aria-label="Cupón de descuento">
                     <button class="btn btn-outline-danger" type="button" @click="applyCouponCode()">Aplicar</button>
                 </div>
-                <div class="alert alert-success py-1 px-2 d-flex justify-content-between align-items-center small mb-3" x-show="appliedCoupon">
+                <div class="alert alert-success py-1 px-2 d-flex justify-content-between align-items-center small mb-2" x-show="appliedCoupon">
                     <span><i class="bi bi-tag-fill me-1"></i> <strong x-text="appliedCoupon ? appliedCoupon.code : ''"></strong>: <span x-text="appliedCoupon ? appliedCoupon.label : ''"></span></span>
                     <button type="button" class="btn-close btn-close-sm" @click="removeCoupon()" aria-label="Quitar cupón"></button>
                 </div>
@@ -951,17 +1000,25 @@
                     <span x-text="formatPrice(cartSubtotal)"></span>
                 </div>
                 <div class="d-flex justify-content-between small text-success mb-1" x-show="calculatedDiscount > 0">
-                    <span>Descuento Aplicado:</span>
+                    <span>Descuento Cupón:</span>
                     <span x-text="'- ' + formatPrice(calculatedDiscount)"></span>
                 </div>
+                <div class="d-flex justify-content-between small text-warning-emphasis fw-semibold mb-1" x-show="pointsDiscountAmount > 0">
+                    <span>🪙 Canje OmniPuntos:</span>
+                    <span x-text="'- ' + formatPrice(pointsDiscountAmount)"></span>
+                </div>
                 <div class="d-flex justify-content-between small text-muted mb-2">
-                    <span>Envío:</span>
+                    <span>Envío Cartagena:</span>
                     <span class="text-success fw-bold" x-show="shippingCost === 0">GRATIS</span>
                     <span x-show="shippingCost > 0" x-text="formatPrice(shippingCost)"></span>
                 </div>
-                <div class="d-flex justify-content-between fs-5 fw-bold mb-3 border-top pt-2">
-                    <span>Total Estimado:</span>
+                <div class="d-flex justify-content-between fs-5 fw-bold mb-1 border-top pt-2">
+                    <span>Total a Pagar:</span>
                     <span class="text-danger" x-text="formatPrice(cartTotal)"></span>
+                </div>
+                <div class="d-flex justify-content-between align-items-center small bg-success-subtle text-success rounded px-2 py-1 mb-3">
+                    <span><i class="bi bi-coin me-1"></i> Cashback por esta compra:</span>
+                    <strong x-text="'+' + earnedOmniPuntos.toLocaleString('es-CO') + ' OmniPuntos'"></strong>
                 </div>
 
                 <button type="button" class="btn btn-danger btn-lg w-100 fw-bold shadow" @click="openCheckout()">

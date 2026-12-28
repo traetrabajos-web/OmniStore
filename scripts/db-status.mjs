@@ -1,7 +1,8 @@
 // Script to verify Supabase PostgreSQL table contents and health across all tables
 import pg from 'pg';
+import { requireConnectionString } from './load-env.mjs';
 
-const connectionString = process.env.DATABASE_URL || 'postgresql://postgres.hbxxwodvhqkzfktldkbi:Luz7Noche*2025@aws-0-us-east-1.pooler.supabase.com:5432/postgres';
+const connectionString = requireConnectionString();
 
 async function checkStatus() {
   console.log('🔄 Conectando a Supabase PostgreSQL...');

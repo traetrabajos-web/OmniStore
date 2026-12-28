@@ -1,6 +1,7 @@
 import pg from 'pg';
+import { requireConnectionString } from './load-env.mjs';
 
-const connectionString = 'postgresql://postgres.hbxxwodvhqkzfktldkbi:Luz7Noche*2025@aws-0-us-east-1.pooler.supabase.com:5432/postgres';
+const connectionString = requireConnectionString();
 
 const PRODUCT_IMAGES = {
   'APPLE-MBP-M3-14': {

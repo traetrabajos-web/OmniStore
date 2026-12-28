@@ -119,11 +119,6 @@ export async function loginUser(email, password, remember = true) {
           redirectUrl: data.redirectUrl || getRedirectForRole(userSession.role)
         };
       }
-    } else {
-      const errData = await apiRes.json().catch(() => ({}));
-      if (errData.error) {
-        return { success: false, error: errData.error };
-      }
     }
   } catch {
     // API not reachable, try client fallback
@@ -174,7 +169,42 @@ export async function loginUser(email, password, remember = true) {
     }
   }
 
-  // 3. Check built-in demo seed accounts
+  // 3. Check local central store users list (includes updated passwords & registered users)
+  try {
+    const localUsers = getUsersList();
+    const localMatch = localUsers.find(
+      (u) => u.email && u.email.toLowerCase() === cleanEmail && (u.password === cleanPassword || u.password_hash === cleanPassword)
+    );
+    if (localMatch) {
+      const userSession = {
+        id: localMatch.id,
+        name: localMatch.name || 'Usuario OmniStore',
+        email: localMatch.email,
+        password: cleanPassword,
+        role: localMatch.role || 'customer',
+        avatar: localMatch.avatar || './assets/images/avatar-placeholder.svg',
+        phone: localMatch.phone || '+57 (310) 845-9210',
+        city: localMatch.city || 'Cartagena de Indias',
+        department: localMatch.department || 'Bolívar',
+        address: localMatch.address || 'Cra 3 # 7-15, Bocagrande, Cartagena',
+        bio: localMatch.bio || '',
+        permissions: localMatch.permissions || [],
+        loggedAt: new Date().toISOString(),
+        source: 'local_store'
+      };
+      saveSession(userSession, remember);
+      recordLoginEvent(userSession, false).catch(() => {});
+      return {
+        success: true,
+        user: userSession,
+        redirectUrl: getRedirectForRole(userSession.role)
+      };
+    }
+  } catch {
+    // Ignore
+  }
+
+  // 4. Check built-in demo seed accounts
   const demoMatch = DEMO_ACCOUNTS.find(
     (acc) => acc.email.toLowerCase() === cleanEmail && acc.password === cleanPassword
   );

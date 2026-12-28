@@ -6,11 +6,12 @@ import pg from 'pg';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { requireConnectionString } from './load-env.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const connectionString = 'postgresql://postgres.hbxxwodvhqkzfktldkbi:Luz7Noche*2025@aws-0-us-east-1.pooler.supabase.com:5432/postgres';
+const connectionString = requireConnectionString();
 
 async function injectAllProducts() {
   console.log('🚀 Iniciando inyección masiva de productos a Supabase PostgreSQL...');

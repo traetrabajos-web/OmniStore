@@ -15,7 +15,9 @@ import {
   saveShippingGuidesList,
   addShippingGuide,
   createStoreOrder,
-  getProductsCatalog
+  getProductsCatalog,
+  getAbandonedCartsList,
+  updateAbandonedCartStatus
 } from '../utils/store-data.js';
 
 function isDarkMode() {
@@ -42,17 +44,23 @@ document.addEventListener('alpine:init', () => {
       total: 0,
       pending: 0,
       shipped: 0,
-      revenue: 0
+      revenue: 0,
+      netProfit: 0,
+      abandonedTotalValue: 0,
+      abandonedProfit: 0
     },
 
     statusStats: [],
-    activeTab: 'orders', // 'orders' | 'payments' | 'shipping'
+    activeTab: 'orders', // 'orders' | 'payments' | 'shipping' | 'abandoned'
 
     // Colombian Payment Gateway Transactions
     paymentsList: [],
 
     // Colombian Carrier Shipments & Guías
     shippingList: [],
+
+    // Abandoned Carts for WhatsApp Recovery
+    abandonedCartsList: [],
 
     setTab(tab) {
       this.activeTab = tab;
@@ -64,15 +72,18 @@ document.addEventListener('alpine:init', () => {
     handleRouteNavigation(search) {
       const urlParams = new URLSearchParams(search !== undefined ? search : window.location.search);
       const tabParam = urlParams.get('tab');
-      if (tabParam === 'payments' || tabParam === 'shipping' || tabParam === 'orders') {
+      const filterParam = urlParams.get('filter');
+
+      if (tabParam === 'payments' || tabParam === 'shipping' || tabParam === 'orders' || tabParam === 'abandoned') {
         this.activeTab = tabParam;
+      } else if (filterParam === 'abandoned') {
+        this.activeTab = 'abandoned';
       } else {
         this.activeTab = 'orders';
       }
 
-      const filterParam = urlParams.get('filter');
-      if (filterParam) {
-        if (filterParam === 'abandoned' || filterParam === 'pending') {
+      if (filterParam && filterParam !== 'abandoned') {
+        if (filterParam === 'pending') {
           this.statusFilter = 'pending';
         } else if (filterParam === 'refunded') {
           this.statusFilter = 'cancelled';
@@ -112,6 +123,13 @@ document.addEventListener('alpine:init', () => {
         }
       });
 
+      window.addEventListener('omnistore:abandoned-updated', (e) => {
+        if (e.detail && Array.isArray(e.detail)) {
+          this.abandonedCartsList = e.detail;
+          this.calculateStats();
+        }
+      });
+
       window.addEventListener('omnistore:payments-updated', (e) => {
         if (e.detail && Array.isArray(e.detail)) {
           this.paymentsList = e.detail;
@@ -141,6 +159,7 @@ document.addEventListener('alpine:init', () => {
       this.orders = getOrdersList();
       this.paymentsList = getPaymentsList();
       this.shippingList = getShippingGuidesList();
+      this.abandonedCartsList = getAbandonedCartsList();
       this.filterOrders();
       this.calculateStats();
     },
@@ -149,9 +168,11 @@ document.addEventListener('alpine:init', () => {
       this.stats.total = this.orders.length;
       this.stats.pending = this.orders.filter(o => o.status === 'pending').length;
       this.stats.shipped = this.orders.filter(o => o.status === 'shipped').length;
-      this.stats.revenue = this.orders
-        .filter(o => o.status !== 'cancelled')
-        .reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+      const validOrders = this.orders.filter(o => o.status !== 'cancelled');
+      this.stats.revenue = validOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+      this.stats.netProfit = validOrders.reduce((sum, o) => sum + (Number(o.netProfit) || Math.round((Number(o.total) || 0) * 0.31)), 0);
+      this.stats.abandonedTotalValue = this.abandonedCartsList.reduce((sum, c) => sum + (Number(c.total) || 0), 0);
+      this.stats.abandonedProfit = this.abandonedCartsList.reduce((sum, c) => sum + (Number(c.potentialProfit) || Math.round((Number(c.total) || 0) * 0.34)), 0);
 
       // Status labels in Spanish for Colombian store
       const statusLabels = {
@@ -175,6 +196,49 @@ document.addEventListener('alpine:init', () => {
         percentage: Math.round((count / (this.orders.length || 1)) * 100),
         color: this.getStatusColor(key)
       }));
+    },
+
+    recoverCartWhatsApp(cart) {
+      const cleanPhone = (cart.phone || '+573001234567').replace(/[^0-9]/g, '');
+      const itemsSummary = (cart.items || []).map(i => `• ${i.name} (x${i.quantity})`).join('\n');
+      const discountedTotal = this.formatPrice(Math.round((Number(cart.total) || 0) * 0.90));
+      const msg = `¡Hola ${cart.customerName}! 👋 Te escribimos de *OmniStore Cartagena*. Notamos que dejaste estos productos en tu carrito:\n\n${itemsSummary}\n\n🎁 Usa el cupón exclusivo *RECUPERA10* hoy para llevártelos por *${discountedTotal}* (10% OFF extra) + *Envío Prioritario en Cartagena* + *+5% Cashback en OmniPuntos*.\n\nFinaliza tu compra aquí: ${window.location.origin}/marketplace.html`;
+
+      updateAbandonedCartStatus(cart.id, 'Contactado por WhatsApp');
+      this.abandonedCartsList = getAbandonedCartsList();
+
+      const waUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`;
+      window.open(waUrl, '_blank', 'noopener');
+
+      this.showNotification(`Mensaje de recuperación con cupón RECUPERA10 enviado a ${cart.customerName}`, 'success');
+    },
+
+    convertAbandonedToOrder(cart) {
+      Swal.fire({
+        title: `¿Convertir carrito ${cart.id} en Pedido?`,
+        html: `Se generará la orden oficial para <b>${cart.customerName}</b> aplicando el bono de recuperación del <b>10% OFF (${this.formatPrice(Math.round(cart.total * 0.90))})</b> con despacho en ${cart.city || 'Cartagena'}.`,
+        icon: 'question',
+        showCancelButton: true,
+        confirmButtonText: 'Sí, crear pedido recuperado',
+        cancelButtonText: 'Cancelar',
+        confirmButtonColor: '#198754'
+      }).then((res) => {
+        if (res.isConfirmed) {
+          const discountedTotal = Math.round((Number(cart.total) || 0) * 0.90);
+          createStoreOrder({
+            name: cart.customerName,
+            email: cart.email,
+            phone: cart.phone,
+            address: cart.city || 'Cartagena de Indias',
+            city: 'Cartagena de Indias',
+            paymentMethod: 'Wompi / Link WhatsApp'
+          }, cart.items || [], discountedTotal, { code: 'RECUPERA10', discount: 0.10 });
+
+          updateAbandonedCartStatus(cart.id, 'Recuperado (Orden Creada)');
+          this.loadOrdersData();
+          this.showNotification(`¡Carrito de ${cart.customerName} recuperado y convertido en orden!`, 'success');
+        }
+      });
     },
 
     formatPrice(amount) {

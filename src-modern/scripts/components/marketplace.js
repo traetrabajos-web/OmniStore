@@ -11,7 +11,10 @@ import {
   addReview,
   getOrdersList,
   updateProductInCatalog,
-  getShippingGuidesList
+  getShippingGuidesList,
+  getUserLoyaltyBalance,
+  addUserLoyaltyPoints,
+  syncActiveCartToAbandoned
 } from '../utils/store-data.js';
 import { getCurrentUser, logoutUser } from '../utils/auth-service.js';
 
@@ -20,6 +23,8 @@ const SAMPLE_MARKET_PRODUCTS = INITIAL_CATALOG;
 // Valid promo coupons for Cartagena & Colombia
 const PROMO_COUPONS = {
   'OMNI10': { discount: 0.10, label: '10% de Descuento Especial OmniStore Cartagena' },
+  'RECUPERA10': { discount: 0.10, label: '10% OFF Recuperación Especial WhatsApp' },
+  'CARTAGENA15': { discount: 0.15, label: '15% OFF Bono Exclusivo Cartagena' },
   'BIENVENIDO50K': { discount: 50000, isFixed: true, label: '$ 50.000 COP Descuento de Bienvenida en Cartagena' },
   'BIENVENIDO10': { discount: 50000, isFixed: true, label: '$ 50.000 COP Bono de Bienvenida' },
   'CARTAGENA20': { discount: 0.20, label: '20% OFF Especial Cartagena de Indias' },
@@ -36,6 +41,11 @@ document.addEventListener('alpine:init', () => {
     logout() {
       logoutUser();
     },
+
+    // OmniPuntos Loyalty & Cashback State
+    loyaltyBalance: 25000,
+    useOmniPuntos: false,
+    dailyBonusClaimed: false,
 
     // Catalog State
     products: SAMPLE_MARKET_PRODUCTS,
@@ -126,6 +136,12 @@ document.addEventListener('alpine:init', () => {
 
       // Load products from centralized catalog
       this.loadCatalog();
+
+      // Load OmniPuntos balance
+      this.loyaltyBalance = getUserLoyaltyBalance(this.currentUser?.email);
+      window.addEventListener('omnistore:loyalty-updated', () => {
+        this.loyaltyBalance = getUserLoyaltyBalance(this.currentUser?.email);
+      });
 
       // Listen for global catalog updates from Admin
       window.addEventListener('omnistore:catalog-updated', (e) => {
@@ -348,15 +364,134 @@ document.addEventListener('alpine:init', () => {
     clearCart() {
       this.cart = [];
       this.appliedCoupon = null;
+      this.useOmniPuntos = false;
       this.saveCart();
     },
 
     saveCart() {
       try {
         localStorage.setItem('omnistore_market_cart', JSON.stringify(this.cart));
+        syncActiveCartToAbandoned(this.cart, this.currentUser, this.deliveryAddress);
       } catch (e) {
         console.warn('Failed to persist cart', e);
       }
+    },
+
+    // Smart Cross-Sell & Combo Suggestions (15% OFF Extra)
+    get crossSellSuggestions() {
+      const inCartIds = new Set(this.cart.map(i => i.id));
+      const available = this.products.filter(p => !inCartIds.has(p.id) && p.stock > 0);
+      return available.slice(0, 2).map(p => ({
+        ...p,
+        comboPrice: Math.round(Number(p.price) * 0.85) // 15% OFF Combo
+      }));
+    },
+
+    addCrossSellCombo(product) {
+      const comboPrice = Math.round(Number(product.price) * 0.85);
+      const existingIdx = this.cart.findIndex(i => i.id === product.id && i.isComboItem);
+      if (existingIdx > -1) {
+        this.cart[existingIdx].quantity += 1;
+      } else {
+        this.cart.push({
+          id: product.id,
+          name: `${product.name} (Combo -15%)`,
+          sku: product.sku,
+          price: comboPrice,
+          originalPrice: product.price,
+          image: product.image,
+          quantity: 1,
+          selectedColor: (product.colors && product.colors[0]) || 'Estándar',
+          selectedSize: (product.sizes && product.sizes[0]) || '',
+          hasFreeShipping: product.hasFreeShipping,
+          isComboItem: true
+        });
+      }
+      this.saveCart();
+      Swal.fire({
+        toast: true,
+        position: 'top-end',
+        icon: 'success',
+        title: '¡Combo con 15% OFF añadido!',
+        text: `${product.name.slice(0, 30)}... por ${this.formatPrice(comboPrice)}`,
+        showConfirmButton: false,
+        timer: 2200
+      });
+    },
+
+    // OmniPuntos Loyalty & Cashback Engine (1 Punto = $1 COP)
+    get vipCashbackThreshold() {
+      return 250000; // $250.000 COP desbloquea 8% VIP Cashback
+    },
+
+    get amountToVipCashback() {
+      const rem = this.vipCashbackThreshold - this.cartSubtotal;
+      return rem > 0 ? rem : 0;
+    },
+
+    get pointsToRedeem() {
+      if (!this.useOmniPuntos || this.loyaltyBalance <= 0) return 0;
+      const maxRedeemable = Math.max(0, this.cartSubtotal - this.calculatedDiscount);
+      return Math.min(this.loyaltyBalance, maxRedeemable);
+    },
+
+    get pointsDiscountAmount() {
+      return this.pointsToRedeem; // 1 OmniPunto = $1 COP
+    },
+
+    get earnedOmniPuntos() {
+      const netBase = Math.max(0, this.cartSubtotal - this.calculatedDiscount - this.pointsDiscountAmount);
+      const rate = this.cartSubtotal >= this.vipCashbackThreshold ? 0.08 : 0.05;
+      return Math.round(netBase * rate);
+    },
+
+    openOmniPuntosModal() {
+      const email = this.currentUser?.email || 'invitado@omnistore.co';
+      this.loyaltyBalance = getUserLoyaltyBalance(email);
+      Swal.fire({
+        title: '🪙 Billetera OmniPuntos Cartagena',
+        html: `
+          <div class="text-start">
+            <div class="p-3 rounded-3 mb-3 text-white" style="background: linear-gradient(135deg, #ff5722 0%, #ff9800 100%);">
+              <div class="small opacity-75">Tu Saldo Disponible (1 Punto = $1 COP)</div>
+              <div class="fs-2 fw-bold">${this.loyaltyBalance.toLocaleString('es-CO')} <span class="fs-6 fw-normal">OmniPuntos</span></div>
+              <div class="small mt-1"><i class="bi bi-cash-coin me-1"></i> Equivalente a <strong>${this.formatPrice(this.loyaltyBalance)}</strong> de descuento directo</div>
+            </div>
+            <div class="small mb-3">
+              <div class="d-flex align-items-center mb-2">
+                <span class="badge bg-success-subtle text-success me-2 px-2 py-1">+5% Cashback</span>
+                <span>En todas tus compras en Cartagena de Indias.</span>
+              </div>
+              <div class="d-flex align-items-center mb-2">
+                <span class="badge bg-warning-subtle text-warning-emphasis me-2 px-2 py-1">+8% VIP Cashback</span>
+                <span>En pedidos superiores a <strong>$ 250.000 COP</strong>.</span>
+              </div>
+              <div class="d-flex align-items-center">
+                <span class="badge bg-primary-subtle text-primary me-2 px-2 py-1">Canje Inmediato</span>
+                <span>Activa el botón <b>"Canjear mis OmniPuntos"</b> en tu carrito.</span>
+              </div>
+            </div>
+          </div>
+        `,
+        showCancelButton: !this.dailyBonusClaimed,
+        confirmButtonText: 'Ir a mi Carrito',
+        cancelButtonText: '🎁 Reclamar +2.500 Puntos Diarios',
+        confirmButtonColor: '#ff5722',
+        cancelButtonColor: '#198754'
+      }).then((res) => {
+        if (res.isConfirmed) {
+          this.openCartDrawer();
+        } else if (res.dismiss === Swal.DismissReason.cancel && !this.dailyBonusClaimed) {
+          this.dailyBonusClaimed = true;
+          this.loyaltyBalance = addUserLoyaltyPoints(email, 2500, 'Recompensa Check-In Diario Cartagena');
+          Swal.fire({
+            icon: 'success',
+            title: '¡+2.500 OmniPuntos acreditados!',
+            text: `Ahora tienes ${this.loyaltyBalance.toLocaleString('es-CO')} OmniPuntos (${this.formatPrice(this.loyaltyBalance)}) listos para usar.`,
+            confirmButtonColor: '#ff5722'
+          });
+        }
+      });
     },
 
     // Cart Totals Calculation
@@ -404,7 +539,7 @@ document.addEventListener('alpine:init', () => {
     },
 
     get cartTotal() {
-      const total = this.cartSubtotal - this.calculatedDiscount + this.shippingCost;
+      const total = this.cartSubtotal - this.calculatedDiscount - this.pointsDiscountAmount + this.shippingCost;
       return total > 0 ? Math.round(total) : 0;
     },
 
@@ -618,10 +753,15 @@ document.addEventListener('alpine:init', () => {
 
       const totalPaid = this.cartTotal;
       const count = this.cartItemsCount;
+      const redeemedPts = this.pointsToRedeem;
+      const earnedPts = this.earnedOmniPuntos;
 
-      // Persist order in store-data.js (automatically logs order, deducts inventory, adds customer, creates shipping guide and invoice in Cartagena)
-      const savedOrder = createStoreOrder(this.checkoutForm, this.cart, totalPaid, this.appliedCoupon);
+      // Persist order in store-data.js (automatically logs order, deducts inventory, adds customer, creates shipping guide, invoice and OmniPuntos in Cartagena)
+      const savedOrder = createStoreOrder(this.checkoutForm, this.cart, totalPaid, this.appliedCoupon, {
+        redeemedPoints: redeemedPts
+      });
       const orderNumber = savedOrder ? savedOrder.orderNumber : ('OMNI-CO-' + Math.floor(10000 + Math.random() * 90000));
+      this.loyaltyBalance = getUserLoyaltyBalance(this.checkoutForm.email || this.currentUser?.email);
 
       this.isProcessingPayment = false;
 
@@ -641,6 +781,7 @@ document.addEventListener('alpine:init', () => {
             <p class="mb-1"><strong>Nº de Pedido:</strong> <span class="badge bg-primary fs-6">${orderNumber}</span></p>
             <p class="mb-1"><strong>Total Pagado:</strong> <span class="text-success fw-bold">${this.formatPrice(totalPaid)}</span></p>
             <p class="mb-1"><strong>Artículos:</strong> ${count} producto(s)</p>
+            <p class="mb-1"><strong>Cashback Ganado:</strong> <span class="badge bg-warning text-dark">🪙 +${earnedPts.toLocaleString('es-CO')} OmniPuntos</span></p>
             <p class="mb-1"><strong>Dirección de Entrega:</strong> ${this.checkoutForm.address}, ${this.checkoutForm.city || 'Cartagena de Indias'}</p>
             <p class="text-muted small mt-2"><i class="bi bi-truck me-1 text-success"></i> Tu pedido ha sido enviado al centro logístico de Cartagena (CEDI El Bosque) para su despacho inmediato.</p>
           </div>

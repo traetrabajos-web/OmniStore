@@ -128,7 +128,7 @@ VITE_SUPABASE_URL=https://hbxxwodvhqkzfktldkbi.supabase.co
 VITE_SUPABASE_ANON_KEY=tu_anon_key_aqui
 
 # Conexión directa a PostgreSQL (Session Pooler):
-DATABASE_URL=postgresql://postgres.hbxxwodvhqkzfktldkbi:Luz7Noche*2025@aws-0-us-east-1.pooler.supabase.com:5432/postgres
+DATABASE_URL=postgresql://postgres.tu-proyecto:TU_CONTRASEÑA@aws-0-us-east-1.pooler.supabase.com:5432/postgres
 ```
 
 ---

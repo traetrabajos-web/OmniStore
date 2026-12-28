@@ -678,6 +678,7 @@ document.addEventListener('alpine:init', () => {
         avatar: './assets/images/avatar-placeholder.svg',
         department: newUser.city
       });
+      saveUsersList(this.users);
       this.filterUsers();
       Swal.fire({
         icon: 'success',
@@ -727,6 +728,7 @@ document.addEventListener('alpine:init', () => {
           // Ignore
         }
         this.users = this.users.filter(u => u.id !== user.id);
+        saveUsersList(this.users);
         this.filterUsers();
         Swal.fire({
           icon: 'success',
@@ -761,6 +763,7 @@ document.addEventListener('alpine:init', () => {
           break;
       }
       
+      saveUsersList(this.users);
       this.selectedUsers = [];
       this.filterUsers();
     },
@@ -858,6 +861,7 @@ document.addEventListener('alpine:init', () => {
           user.status = this.form.status;
           user.phone = this.form.phone;
           user.department = this.form.city;
+          saveUsersList(userTable.users);
           userTable.filterUsers();
 
           try {

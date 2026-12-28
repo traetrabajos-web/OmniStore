@@ -42,7 +42,9 @@ document.addEventListener('alpine:init', () => {
       total: 0,
       inStock: 0,
       lowStock: 0,
-      totalValue: 0
+      totalValue: 0,
+      totalProfitPotential: 0,
+      avgMargin: 38
     },
 
     categoryStats: [],
@@ -56,6 +58,7 @@ document.addEventListener('alpine:init', () => {
       sku: '',
       category: 'electronics',
       price: '',
+      costPrice: '',
       originalPrice: '',
       stock: '',
       status: 'published',
@@ -63,6 +66,18 @@ document.addEventListener('alpine:init', () => {
       isFlashDeal: false,
       isBestSeller: false,
       hasFreeShipping: true,
+    },
+
+    get formUnitProfit() {
+      const price = Number(this.productForm.price) || 0;
+      const cost = Number(this.productForm.costPrice) || Math.round(price * 0.62);
+      return Math.max(0, price - cost);
+    },
+
+    get formMarginPercent() {
+      const price = Number(this.productForm.price) || 0;
+      if (price <= 0) return 0;
+      return Math.round((this.formUnitProfit / price) * 100);
     },
 
     // Tab State for Subviews
@@ -394,12 +409,19 @@ document.addEventListener('alpine:init', () => {
       const inStock = this.products.filter(p => Number(p.stock) > 0).length;
       const lowStock = this.products.filter(p => Number(p.stock) > 0 && Number(p.stock) <= 10).length;
       const totalVal = this.products.reduce((acc, p) => acc + ((Number(p.price) || 0) * (Number(p.stock) || 0)), 0);
+      const totalProfitPotential = this.products.reduce((acc, p) => {
+        const price = Number(p.price) || 0;
+        const cost = Number(p.costPrice) || Math.round(price * 0.62);
+        return acc + (Math.max(0, price - cost) * (Number(p.stock) || 0));
+      }, 0);
 
       this.stats = {
         total,
         inStock,
         lowStock,
-        totalValue: totalVal
+        totalValue: totalVal,
+        totalProfitPotential,
+        avgMargin: totalVal > 0 ? Math.round((totalProfitPotential / totalVal) * 100) : 38
       };
 
       // Calculate Category Breakdown
@@ -486,6 +508,7 @@ document.addEventListener('alpine:init', () => {
         sku: `SKU-${Math.floor(1000 + Math.random() * 9000)}`,
         category: 'electronics',
         price: '',
+        costPrice: '',
         originalPrice: '',
         stock: 25,
         status: 'published',
@@ -509,6 +532,7 @@ document.addEventListener('alpine:init', () => {
         sku: product.sku || '',
         category: product.category || 'electronics',
         price: product.price || '',
+        costPrice: product.costPrice || Math.round((Number(product.price) || 0) * 0.62),
         originalPrice: product.originalPrice || '',
         stock: product.stock !== undefined ? product.stock : 10,
         status: product.status || 'published',

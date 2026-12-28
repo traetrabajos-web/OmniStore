@@ -1,7 +1,8 @@
 import pg from 'pg';
 import crypto from 'crypto';
+import { requireConnectionString } from './load-env.mjs';
 
-const connectionString = 'postgresql://postgres.hbxxwodvhqkzfktldkbi:Luz7Noche*2025@aws-0-us-east-1.pooler.supabase.com:5432/postgres';
+const connectionString = requireConnectionString();
 
 async function main() {
   const client = new pg.Client({

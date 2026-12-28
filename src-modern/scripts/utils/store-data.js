@@ -1782,8 +1782,31 @@ if (typeof window !== 'undefined') {
 }
 
 // ==============================================================================
-// 1. PRODUCTS CATALOG API
 // ==============================================================================
+// 1. PRODUCTS CATALOG API (WITH COST PRICE, NET PROFIT & CASHBACK ENRICHMENT)
+// ==============================================================================
+
+export function enrichProductProfitability(p) {
+  if (!p) return p;
+  const price = parseFloat(p.price) || 0;
+  // Default supplier cost is ~62% of selling price (38% gross margin) if not explicitly set
+  const rawCost = p.costPrice !== undefined && p.costPrice !== '' && Number(p.costPrice) > 0
+    ? parseFloat(p.costPrice)
+    : Math.round((price * 0.62) / 100) * 100;
+  const costPrice = Math.min(rawCost, price);
+  const unitProfit = Math.max(0, price - costPrice);
+  const profitMarginPercent = price > 0 ? Math.round((unitProfit / price) * 100) : 0;
+  const cashbackPoints = Math.round(price * 0.05); // 5% Cashback in OmniPuntos (1 punto = $1 COP)
+
+  return {
+    ...p,
+    image: resolveProductImage(p),
+    costPrice,
+    unitProfit,
+    profitMarginPercent,
+    cashbackPoints
+  };
+}
 
 export function getProductsCatalog() {
   try {
@@ -1793,29 +1816,28 @@ export function getProductsCatalog() {
       // If the stored catalog has at least 25 items, use it.
       // If it only has 7 or fewer legacy/demo items, automatically upgrade to the full 44-product catalog.
       if (Array.isArray(parsed) && parsed.length >= 25) {
-        return parsed.map(p => ({
-          ...p,
-          image: resolveProductImage(p)
-        }));
+        return parsed.map(p => enrichProductProfitability(p));
       }
     }
   } catch (e) {
     console.warn('Error reading products catalog from storage:', e);
   }
-  saveProductsCatalog(INITIAL_CATALOG);
-  return INITIAL_CATALOG;
+  const enrichedInitial = INITIAL_CATALOG.map(p => enrichProductProfitability(p));
+  saveProductsCatalog(enrichedInitial);
+  return enrichedInitial;
 }
 
 export function restoreFullCatalog() {
+  const enrichedInitial = INITIAL_CATALOG.map(p => enrichProductProfitability(p));
   try {
-    saveProductsCatalog(INITIAL_CATALOG);
+    saveProductsCatalog(enrichedInitial);
     if (isSupabaseConnected()) {
-      INITIAL_CATALOG.forEach(p => upsertProductSupabase(p).catch(() => {}));
+      enrichedInitial.forEach(p => upsertProductSupabase(p).catch(() => {}));
     }
   } catch (e) {
     console.warn('Error restoring full catalog:', e);
   }
-  return INITIAL_CATALOG;
+  return enrichedInitial;
 }
 
 export function saveProductsCatalog(products) {
@@ -1831,6 +1853,7 @@ export function addProductToCatalog(data) {
   const catalog = getProductsCatalog();
   const nextId = catalog.length > 0 ? Math.max(...catalog.map(p => (typeof p.id === 'number' ? p.id : 0))) + 1 : 101;
   const numPrice = parseFloat(data.price) || 0;
+  const numCostPrice = data.costPrice !== undefined && data.costPrice !== '' ? parseFloat(data.costPrice) : Math.round((numPrice * 0.62) / 100) * 100;
   const numOrigPrice = parseFloat(data.originalPrice) || numPrice * 1.5;
   const discount = Math.round(((numOrigPrice - numPrice) / numOrigPrice) * 100);
 
@@ -1846,13 +1869,14 @@ export function addProductToCatalog(data) {
     books: 'Libros & Lectura'
   };
 
-  const newProduct = {
+  const newProduct = enrichProductProfitability({
     id: nextId,
     name: data.name || 'Nuevo Producto OmniStore',
     sku: data.sku || `SKU-${nextId}-${Math.floor(100 + Math.random() * 900)}`,
     category: data.category || 'electronics',
     categoryLabel: categoryLabels[data.category] || 'General',
     price: numPrice,
+    costPrice: numCostPrice,
     originalPrice: numOrigPrice > numPrice ? numOrigPrice : +(numPrice * 1.4).toFixed(2),
     discountPercent: discount > 0 ? discount : 30,
     stock: parseInt(data.stock, 10) || 10,
@@ -1873,7 +1897,7 @@ export function addProductToCatalog(data) {
     sizes: Array.isArray(data.sizes) ? data.sizes : [],
     description: data.description || 'Producto disponible en OmniStore con garantía oficial y entrega rápida en Cartagena.',
     tags: [data.category || 'tienda', 'omnistore', 'oferta', 'cartagena']
-  };
+  });
 
   catalog.unshift(newProduct);
   saveProductsCatalog(catalog);
@@ -1906,6 +1930,9 @@ export function updateProductInCatalog(id, updatedFields) {
     if (updatedFields.price) {
       updatedFields.price = parseFloat(updatedFields.price);
     }
+    if (updatedFields.costPrice !== undefined && updatedFields.costPrice !== '') {
+      updatedFields.costPrice = parseFloat(updatedFields.costPrice);
+    }
     if (updatedFields.stock !== undefined) {
       const oldStock = catalog[index].stock || 0;
       const newStock = parseInt(updatedFields.stock, 10);
@@ -1921,7 +1948,7 @@ export function updateProductInCatalog(id, updatedFields) {
         });
       }
     }
-    catalog[index] = { ...catalog[index], ...updatedFields };
+    catalog[index] = enrichProductProfitability({ ...catalog[index], ...updatedFields });
     saveProductsCatalog(catalog);
 
     fetch(`/api/products/${id}`, {
@@ -1968,20 +1995,50 @@ export function deleteProductFromCatalog(id) {
 // 2. ORDERS & SALES API
 // ==============================================================================
 
+export function enrichOrderProfitability(order) {
+  if (!order) return order;
+  const total = parseFloat(order.total) || 0;
+  const costTotal = order.costTotal !== undefined
+    ? parseFloat(order.costTotal)
+    : Math.round((total * 0.62) / 100) * 100;
+  const gatewayFee = order.gatewayFee !== undefined
+    ? parseFloat(order.gatewayFee)
+    : Math.round(total * 0.025);
+  const vendorCommission = order.vendorCommission !== undefined
+    ? parseFloat(order.vendorCommission)
+    : Math.round(total * 0.10);
+  const netProfit = order.netProfit !== undefined
+    ? parseFloat(order.netProfit)
+    : Math.max(0, total - costTotal - gatewayFee);
+  const earnedPoints = order.earnedPoints !== undefined
+    ? parseInt(order.earnedPoints, 10)
+    : Math.round(total * (total >= 250000 ? 0.08 : 0.05));
+
+  return {
+    ...order,
+    costTotal,
+    gatewayFee,
+    vendorCommission,
+    netProfit,
+    earnedPoints
+  };
+}
+
 export function getOrdersList() {
   try {
     const raw = localStorage.getItem(ORDERS_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
+        return parsed.map(o => enrichOrderProfitability(o));
       }
     }
   } catch (e) {
     console.warn('Error reading orders from storage:', e);
   }
-  saveOrdersList(INITIAL_ORDERS);
-  return INITIAL_ORDERS;
+  const enrichedInitial = INITIAL_ORDERS.map(o => enrichOrderProfitability(o));
+  saveOrdersList(enrichedInitial);
+  return enrichedInitial;
 }
 
 export function saveOrdersList(orders) {
@@ -1998,8 +2055,23 @@ export function createStoreOrder(checkoutForm, cartItems, totalAmount, appliedCo
   const nextId = orders.length > 0 ? Math.max(...orders.map(o => (typeof o.id === 'number' ? o.id : 0))) + 1 : 1;
   const orderNum = 'OMNI-CO-' + Math.floor(10000 + Math.random() * 90000);
   const parsedTotal = parseFloat(totalAmount) || 0;
+  const catalog = getProductsCatalog();
 
-  const newOrder = {
+  // Calculate exact supplier cost for the order items
+  let orderCostTotal = 0;
+  cartItems.forEach(item => {
+    const prod = catalog.find(p => p.id === item.id || p.sku === item.sku || p.name === item.name);
+    const unitCost = prod && prod.costPrice ? Number(prod.costPrice) : Math.round((Number(item.price) || 0) * 0.62);
+    orderCostTotal += unitCost * (Number(item.quantity) || 1);
+  });
+
+  const gatewayFee = Math.round(parsedTotal * 0.025);
+  const vendorCommission = Math.round(parsedTotal * 0.10);
+  const netProfit = Math.max(0, parsedTotal - orderCostTotal - gatewayFee);
+  const earnedPoints = Math.round(parsedTotal * (parsedTotal >= 250000 ? 0.08 : 0.05));
+  const redeemedPoints = Math.max(0, parseInt(checkoutForm.redeemedPoints, 10) || 0);
+
+  const newOrder = enrichOrderProfitability({
     id: nextId,
     orderNumber: orderNum,
     customer: {
@@ -2017,6 +2089,12 @@ export function createStoreOrder(checkoutForm, cartItems, totalAmount, appliedCo
     })),
     itemCount: cartItems.reduce((acc, it) => acc + (it.quantity || 1), 0),
     total: parsedTotal,
+    costTotal: orderCostTotal,
+    gatewayFee,
+    vendorCommission,
+    netProfit,
+    earnedPoints,
+    redeemedPoints,
     paymentMethod: checkoutForm.paymentMethod === 'card' ? 'Tarjeta de Crédito (Wompi)' :
                    (checkoutForm.paymentMethod === 'pse' ? 'PSE - Transferencia Bancaria' :
                    (checkoutForm.paymentMethod === 'nequi' ? 'Nequi (QR Interbancario)' :
@@ -2027,13 +2105,25 @@ export function createStoreOrder(checkoutForm, cartItems, totalAmount, appliedCo
     shippingCity: checkoutForm.city || 'Cartagena de Indias',
     shippingZip: checkoutForm.zip || '130001',
     appliedCoupon: appliedCoupon ? (typeof appliedCoupon === 'string' ? appliedCoupon : appliedCoupon.code) : null
-  };
+  });
 
   orders.unshift(newOrder);
   saveOrdersList(orders);
 
+  // Credit/Redeem OmniPuntos for customer
+  try {
+    const customerEmail = newOrder.customer.email;
+    if (redeemedPoints > 0) {
+      redeemUserLoyaltyPoints(customerEmail, redeemedPoints, orderNum);
+    }
+    if (earnedPoints > 0) {
+      addUserLoyaltyPoints(customerEmail, earnedPoints, `Cashback pedido #${orderNum}`);
+    }
+    // Clear active abandoned cart since order was completed
+    syncActiveCartToAbandoned([], null);
+  } catch (e) {}
+
   // 1. Deduct stock from catalog
-  const catalog = getProductsCatalog();
   let catalogUpdated = false;
   cartItems.forEach(cartItem => {
     const prod = catalog.find(p => p.id === cartItem.id || p.sku === cartItem.sku || p.name === cartItem.name);
@@ -2966,4 +3056,273 @@ export function saveStoreSettings(settings) {
     window.dispatchEvent(new CustomEvent('omnistore:settings-updated', { detail: settings }));
   } catch (e) {}
 }
+
+// ==============================================================================
+// 14. OMNIPUNTOS (LOYALTY & CASHBACK PROGRAM - 1 PUNTO = $1 COP)
+// ==============================================================================
+
+const LOYALTY_WALLETS_KEY = 'omnistore_loyalty_wallets_v1';
+const LOYALTY_HISTORY_KEY = 'omnistore_loyalty_history_v1';
+
+function getLoyaltyWalletsMap() {
+  try {
+    const raw = localStorage.getItem(LOYALTY_WALLETS_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  const initialWallets = {
+    'admin@omnistore.com': 45000,
+    'vendor@omnistore.com': 30000,
+    'cliente@omnistore.com': 25000,
+    'guest@omnistore.com': 15000
+  };
+  try {
+    localStorage.setItem(LOYALTY_WALLETS_KEY, JSON.stringify(initialWallets));
+  } catch (e) {}
+  return initialWallets;
+}
+
+export function getUserLoyaltyBalance(email = 'guest@omnistore.com') {
+  const key = (email || 'guest@omnistore.com').trim().toLowerCase();
+  const wallets = getLoyaltyWalletsMap();
+  if (wallets[key] === undefined) {
+    // New users receive 15,000 OmniPuntos welcome bonus ($15.000 COP)
+    wallets[key] = 15000;
+    try {
+      localStorage.setItem(LOYALTY_WALLETS_KEY, JSON.stringify(wallets));
+    } catch (e) {}
+  }
+  return Number(wallets[key]) || 0;
+}
+
+export function addUserLoyaltyPoints(email = 'guest@omnistore.com', points = 0, reason = 'Cashback por compra en OmniStore') {
+  const cleanPoints = Math.max(0, Math.round(Number(points) || 0));
+  if (cleanPoints <= 0) return getUserLoyaltyBalance(email);
+
+  const key = (email || 'guest@omnistore.com').trim().toLowerCase();
+  const wallets = getLoyaltyWalletsMap();
+  const current = getUserLoyaltyBalance(key);
+  wallets[key] = current + cleanPoints;
+
+  try {
+    localStorage.setItem(LOYALTY_WALLETS_KEY, JSON.stringify(wallets));
+    const history = getLoyaltyHistoryList();
+    history.unshift({
+      id: 'PTS-' + Date.now(),
+      email: key,
+      type: 'earned',
+      points: cleanPoints,
+      reason,
+      date: new Date().toISOString().replace('T', ' ').slice(0, 16)
+    });
+    localStorage.setItem(LOYALTY_HISTORY_KEY, JSON.stringify(history.slice(0, 100)));
+    window.dispatchEvent(new CustomEvent('omnistore:loyalty-updated', { detail: { email: key, balance: wallets[key] } }));
+  } catch (e) {}
+
+  return wallets[key];
+}
+
+export function redeemUserLoyaltyPoints(email = 'guest@omnistore.com', pointsToRedeem = 0, orderNumber = '') {
+  const key = (email || 'guest@omnistore.com').trim().toLowerCase();
+  const current = getUserLoyaltyBalance(key);
+  const cleanRedeem = Math.min(current, Math.max(0, Math.round(Number(pointsToRedeem) || 0)));
+  if (cleanRedeem <= 0) return current;
+
+  const wallets = getLoyaltyWalletsMap();
+  wallets[key] = current - cleanRedeem;
+
+  try {
+    localStorage.setItem(LOYALTY_WALLETS_KEY, JSON.stringify(wallets));
+    const history = getLoyaltyHistoryList();
+    history.unshift({
+      id: 'PTS-' + Date.now(),
+      email: key,
+      type: 'redeemed',
+      points: -cleanRedeem,
+      reason: `Canje de OmniPuntos en pedido ${orderNumber || 'Marketplace'}`,
+      date: new Date().toISOString().replace('T', ' ').slice(0, 16)
+    });
+    localStorage.setItem(LOYALTY_HISTORY_KEY, JSON.stringify(history.slice(0, 100)));
+    window.dispatchEvent(new CustomEvent('omnistore:loyalty-updated', { detail: { email: key, balance: wallets[key] } }));
+  } catch (e) {}
+
+  return wallets[key];
+}
+
+export function getLoyaltyHistoryList() {
+  try {
+    const raw = localStorage.getItem(LOYALTY_HISTORY_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  return [
+    { id: 'PTS-1001', email: 'cliente@omnistore.com', type: 'earned', points: 25000, reason: 'Bono VIP de Fidelidad + Cashback Acumulado', date: '2026-10-18 14:20' }
+  ];
+}
+
+// ==============================================================================
+// 15. ABANDONED CARTS RADAR & WHATSAPP RECOVERY SYSTEM
+// ==============================================================================
+
+const ABANDONED_CARTS_KEY = 'omnistore_abandoned_carts_v1';
+
+const INITIAL_ABANDONED_CARTS = [
+  {
+    id: 'ABD-CTG-901',
+    customerName: 'Valentina Gómez Restrepo',
+    customerEmail: 'valentina.gomez@gmail.com',
+    customerPhone: '+57 314 820 4519',
+    city: 'Bocagrande, Cartagena',
+    items: [
+      { id: 101, name: 'Consola Sony PlayStation 5 Slim 1TB Digital + Control DualSense', price: 2499000, quantity: 1, image: 'https://images.unsplash.com/photo-1606813907291-d86efa9b94db?w=600&auto=format&fit=crop&q=80' },
+      { id: 109, name: 'Control Inalámbrico DualSense PS5 Cosmic Red Original', price: 349000, quantity: 1, image: 'https://images.unsplash.com/photo-1592840496694-26d035b52b48?w=600&auto=format&fit=crop&q=80' }
+    ],
+    itemCount: 2,
+    total: 2848000,
+    estimatedProfit: 1082240,
+    lastActivity: 'Hace 18 minutos',
+    stage: 'Paso 2: Selección de Medio de Pago (Nequi / PSE)',
+    status: 'Abandonado',
+    couponOffered: 'RECUPERA10',
+    recoveryAttempts: 0
+  },
+  {
+    id: 'ABD-CTG-902',
+    customerName: 'Andrés Felipe Cabrales',
+    customerEmail: 'andres.cabrales@outlook.com',
+    customerPhone: '+57 301 645 9920',
+    city: 'Manga, Cartagena',
+    items: [
+      { id: 102, name: 'Apple AirPods Pro (2da Generación) con Estuche MagSafe USB-C', price: 1049000, quantity: 1, image: 'https://images.unsplash.com/photo-1600294037681-c80b4cb5b434?w=600&auto=format&fit=crop&q=80' },
+      { id: 121, name: 'Cargador Rápido UGREEN Nexode 65W GaN 3 Puertos USB-C', price: 149000, quantity: 1, image: 'https://images.unsplash.com/photo-1583863788434-e58a36330cf0?w=600&auto=format&fit=crop&q=80' }
+    ],
+    itemCount: 2,
+    total: 1198000,
+    estimatedProfit: 455240,
+    lastActivity: 'Hace 42 minutos',
+    stage: 'Carrito de Compras Activo',
+    status: 'Abandonado',
+    couponOffered: 'CARTAGENA15',
+    recoveryAttempts: 0
+  },
+  {
+    id: 'ABD-CTG-903',
+    customerName: 'Camila Andrea Del Río',
+    customerEmail: 'camila.delrio@yahoo.com',
+    customerPhone: '+57 315 410 7782',
+    city: 'Crespo, Cartagena',
+    items: [
+      { id: 112, name: 'Freidora de Aire Digital Ninja DualZone 8 Litros Doble Canasta', price: 799000, quantity: 1, image: 'https://images.unsplash.com/photo-1626074353765-517a681e40be?w=600&auto=format&fit=crop&q=80' }
+    ],
+    itemCount: 1,
+    total: 799000,
+    estimatedProfit: 303620,
+    lastActivity: 'Hace 1 hora',
+    stage: 'Paso 1: Dirección de Envío',
+    status: 'Contactado por WhatsApp',
+    couponOffered: 'OMNI10',
+    recoveryAttempts: 1
+  },
+  {
+    id: 'ABD-CTG-904',
+    customerName: 'Jorge Eliécer Bossa',
+    customerEmail: 'jbossa.ctg@empresa.co',
+    customerPhone: '+57 320 558 1934',
+    city: 'Castillogrande, Cartagena',
+    items: [
+      { id: 105, name: 'Monitor Gamer Curvo Samsung Odyssey G5 32" WQHD 165Hz 1ms', price: 1349000, quantity: 1, image: 'https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?w=600&auto=format&fit=crop&q=80' },
+      { id: 106, name: 'Teclado Mecánico Inalámbrico Keychron K2 Pro RGB Hot-Swappable', price: 459000, quantity: 1, image: 'https://images.unsplash.com/photo-1595225476474-87563907a212?w=600&auto=format&fit=crop&q=80' }
+    ],
+    itemCount: 2,
+    total: 1808000,
+    estimatedProfit: 687040,
+    lastActivity: 'Hace 3 horas',
+    stage: 'Paso 2: Validación Tarjeta / PSE',
+    status: 'Abandonado',
+    couponOffered: 'RECUPERA10',
+    recoveryAttempts: 0
+  }
+];
+
+export function getAbandonedCartsList() {
+  try {
+    const raw = localStorage.getItem(ABANDONED_CARTS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch (e) {}
+  saveAbandonedCartsList(INITIAL_ABANDONED_CARTS);
+  return INITIAL_ABANDONED_CARTS;
+}
+
+export function saveAbandonedCartsList(carts) {
+  try {
+    localStorage.setItem(ABANDONED_CARTS_KEY, JSON.stringify(carts));
+    window.dispatchEvent(new CustomEvent('omnistore:abandoned-carts-updated', { detail: carts }));
+  } catch (e) {}
+}
+
+export function syncActiveCartToAbandoned(cartItems = [], user = null, deliveryAddress = 'Cartagena de Indias') {
+  const list = getAbandonedCartsList();
+  const sessionId = 'ABD-LIVE-SESSION';
+
+  if (!Array.isArray(cartItems) || cartItems.length === 0) {
+    // Remove live session cart if emptied/purchased
+    const filtered = list.filter(c => c.id !== sessionId);
+    if (filtered.length !== list.length) {
+      saveAbandonedCartsList(filtered);
+    }
+    return;
+  }
+
+  const total = cartItems.reduce((sum, i) => sum + ((Number(i.price) || 0) * (Number(i.quantity) || 1)), 0);
+  const itemCount = cartItems.reduce((sum, i) => sum + (Number(i.quantity) || 1), 0);
+  const estimatedProfit = Math.round(total * 0.38);
+
+  const liveRecord = {
+    id: sessionId,
+    customerName: user?.name || 'Comprador en Vivo (Sesión Actual)',
+    customerEmail: user?.email || 'comprador.activo@omnistore.com',
+    customerPhone: user?.phone || '+57 310 845 9210',
+    city: deliveryAddress || user?.city || 'Bocagrande, Cartagena',
+    items: cartItems.map(i => ({
+      id: i.id,
+      name: i.name,
+      price: i.price,
+      quantity: i.quantity,
+      image: i.image
+    })),
+    itemCount,
+    total,
+    estimatedProfit,
+    lastActivity: 'En línea ahora mismo',
+    stage: 'Carrito Activo en Marketplace',
+    status: 'En Carrito Activo',
+    couponOffered: 'RECUPERA10',
+    recoveryAttempts: 0
+  };
+
+  const existingIdx = list.findIndex(c => c.id === sessionId);
+  if (existingIdx !== -1) {
+    list[existingIdx] = liveRecord;
+  } else {
+    list.unshift(liveRecord);
+  }
+  saveAbandonedCartsList(list);
+}
+
+export function updateAbandonedCartStatus(id, newStatus, incrementAttempt = false) {
+  const list = getAbandonedCartsList();
+  const found = list.find(c => c.id === id);
+  if (found) {
+    found.status = newStatus;
+    if (incrementAttempt) {
+      found.recoveryAttempts = (found.recoveryAttempts || 0) + 1;
+      found.lastActivity = 'Contactado hace unos segundos';
+    }
+    saveAbandonedCartsList(list);
+    return found;
+  }
+  return null;
+}
+
 

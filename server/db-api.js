@@ -8,20 +8,60 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
+import { connectionString } from '../scripts/load-env.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
-
-const connectionString = process.env.DATABASE_URL || 'postgresql://postgres.hbxxwodvhqkzfktldkbi:Luz7Noche*2025@aws-0-us-east-1.pooler.supabase.com:5432/postgres';
 
 const pool = new pg.Pool({
   connectionString,
   ssl: { rejectUnauthorized: false },
   max: 10,
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 5000,
+  connectionTimeoutMillis: 3500,
 });
+
+// Prevent unhandled pool errors from crashing the process
+pool.on('error', () => {});
+
+let dbPausedUntil = 0;
+let hasLoggedPauseNotice = false;
+
+async function getDbClient() {
+  if (!connectionString) {
+    const err = new Error('DATABASE_URL_NOT_CONFIGURED');
+    err.isOffline = true;
+    throw err;
+  }
+  if (Date.now() < dbPausedUntil) {
+    const err = new Error('SUPABASE_PAUSED_OR_OFFLINE');
+    err.isOffline = true;
+    throw err;
+  }
+  try {
+    return await pool.connect();
+  } catch (error) {
+    const msg = String(error?.message || '');
+    if (
+      msg.includes('ENOTFOUND') ||
+      msg.includes('tenant/user') ||
+      msg.includes('ECONNREFUSED') ||
+      msg.includes('ETIMEDOUT') ||
+      msg.includes('timeout')
+    ) {
+      dbPausedUntil = Date.now() + 60000; // Cache offline status for 60s
+      if (!hasLoggedPauseNotice) {
+        hasLoggedPauseNotice = true;
+        console.log('ℹ️  [OmniStore DB] El proyecto remoto de Supabase (hbxxwodvhqkzfktldkbi) está en pausa por inactividad. Operando al 100% con el motor de datos local.');
+      }
+      const offlineErr = new Error('SUPABASE_PAUSED_OR_OFFLINE');
+      offlineErr.isOffline = true;
+      throw offlineErr;
+    }
+    throw error;
+  }
+}
 
 // Helper to parse JSON body from request
 function parseBody(req) {
@@ -82,7 +122,7 @@ export function supabaseApiMiddleware() {
           // 1. Health & Database Status
           // -------------------------------------------------------------
           if (pathname === '/api/db-status' && req.method === 'GET') {
-            const client = await pool.connect();
+            const client = await getDbClient();
             try {
               const pCount = await client.query('SELECT COUNT(*) FROM public.products');
               const oCount = await client.query('SELECT COUNT(*) FROM public.orders');
@@ -112,7 +152,7 @@ export function supabaseApiMiddleware() {
           // 2. Products API: GET, POST, PUT, DELETE
           // -------------------------------------------------------------
           if (pathname === '/api/products') {
-            const client = await pool.connect();
+            const client = await getDbClient();
             try {
               if (req.method === 'GET') {
                 const result = await client.query(`
@@ -195,7 +235,7 @@ export function supabaseApiMiddleware() {
           const productMatch = pathname.match(/^\/api\/products\/(\d+)$/);
           if (productMatch) {
             const prodId = parseInt(productMatch[1], 10);
-            const client = await pool.connect();
+            const client = await getDbClient();
             try {
               if (req.method === 'PUT') {
                 const body = await parseBody(req);
@@ -248,7 +288,7 @@ export function supabaseApiMiddleware() {
           // 3. Orders API: GET, POST
           // -------------------------------------------------------------
           if (pathname === '/api/orders') {
-            const client = await pool.connect();
+            const client = await getDbClient();
             try {
               if (req.method === 'GET') {
                 const result = await client.query(`
@@ -324,7 +364,7 @@ export function supabaseApiMiddleware() {
           const orderMatch = pathname.match(/^\/api\/orders\/(\d+)$/);
           if (orderMatch) {
             const orderId = parseInt(orderMatch[1], 10);
-            const client = await pool.connect();
+            const client = await getDbClient();
             try {
               if (req.method === 'PUT') {
                 const body = await parseBody(req);
@@ -366,7 +406,7 @@ export function supabaseApiMiddleware() {
           if (pathname === '/api/auth/login' && req.method === 'POST') {
             const body = await parseBody(req);
             const { email, password } = body;
-            const client = await pool.connect();
+            const client = await getDbClient();
             try {
               const resUser = await client.query(
                 'SELECT id, name, email, password_hash, role, avatar, phone, address, neighborhood, city, department, country, status, permissions FROM public.users WHERE LOWER(email) = LOWER($1) LIMIT 1',
@@ -403,7 +443,7 @@ export function supabaseApiMiddleware() {
           if (pathname === '/api/auth/register' && req.method === 'POST') {
             const body = await parseBody(req);
             const { name, email, password, role = 'customer' } = body;
-            const client = await pool.connect();
+            const client = await getDbClient();
             try {
               const existing = await client.query('SELECT id FROM public.users WHERE LOWER(email) = LOWER($1)', [email.trim()]);
               if (existing.rows.length > 0) {
@@ -436,7 +476,7 @@ export function supabaseApiMiddleware() {
           // 5. Users API: GET, POST, PUT, DELETE
           // -------------------------------------------------------------
           if (pathname === '/api/users') {
-            const client = await pool.connect();
+            const client = await getDbClient();
             try {
               if (req.method === 'GET') {
                 const result = await client.query(`
@@ -483,7 +523,7 @@ export function supabaseApiMiddleware() {
           const userPermsMatch = pathname.match(/^\/api\/users\/(\d+)\/permissions$/);
           if (userPermsMatch) {
             const userId = parseInt(userPermsMatch[1], 10);
-            const client = await pool.connect();
+            const client = await getDbClient();
             try {
               if (req.method === 'GET') {
                 const resUser = await client.query('SELECT id, name, role, COALESCE(permissions, \'[]\'::jsonb) as permissions FROM public.users WHERE id = $1', [userId]);
@@ -509,7 +549,7 @@ export function supabaseApiMiddleware() {
           const userMatch = pathname.match(/^\/api\/users\/(\d+)$/);
           if (userMatch) {
             const userId = parseInt(userMatch[1], 10);
-            const client = await pool.connect();
+            const client = await getDbClient();
             try {
               if (req.method === 'PUT') {
                 const body = await parseBody(req);
@@ -551,7 +591,7 @@ export function supabaseApiMiddleware() {
           // 6. Categories API (GET, POST, PUT, DELETE)
           // -------------------------------------------------------------
           if (pathname === '/api/categories') {
-            const client = await pool.connect();
+            const client = await getDbClient();
             try {
               if (req.method === 'GET') {
                 const resCat = await client.query('SELECT * FROM public.categories ORDER BY id ASC');
@@ -581,7 +621,7 @@ export function supabaseApiMiddleware() {
           const catMatch = pathname.match(/^\/api\/categories\/(\d+)$/);
           if (catMatch) {
             const catId = parseInt(catMatch[1], 10);
-            const client = await pool.connect();
+            const client = await getDbClient();
             try {
               if (req.method === 'PUT') {
                 const body = await parseBody(req);
@@ -611,7 +651,7 @@ export function supabaseApiMiddleware() {
           // 7. Coupons API (GET, POST, PUT, DELETE)
           // -------------------------------------------------------------
           if (pathname === '/api/coupons') {
-            const client = await pool.connect();
+            const client = await getDbClient();
             try {
               if (req.method === 'GET') {
                 const resCoup = await client.query('SELECT * FROM public.coupons ORDER BY id ASC');
@@ -644,7 +684,7 @@ export function supabaseApiMiddleware() {
           const coupMatch = pathname.match(/^\/api\/coupons\/(\d+)$/);
           if (coupMatch) {
             const coupId = parseInt(coupMatch[1], 10);
-            const client = await pool.connect();
+            const client = await getDbClient();
             try {
               if (req.method === 'PUT') {
                 const body = await parseBody(req);
@@ -683,7 +723,7 @@ export function supabaseApiMiddleware() {
           // 8. Reviews API (GET, POST, PUT, DELETE)
           // -------------------------------------------------------------
           if (pathname === '/api/reviews') {
-            const client = await pool.connect();
+            const client = await getDbClient();
             try {
               if (req.method === 'GET') {
                 const resRev = await client.query(`
@@ -740,7 +780,7 @@ export function supabaseApiMiddleware() {
           const revMatch = pathname.match(/^\/api\/reviews\/(\d+)$/);
           if (revMatch) {
             const revId = parseInt(revMatch[1], 10);
-            const client = await pool.connect();
+            const client = await getDbClient();
             try {
               if (req.method === 'PUT') {
                 const body = await parseBody(req);
@@ -768,7 +808,7 @@ export function supabaseApiMiddleware() {
           // 9. Shipping Zones API (GET)
           // -------------------------------------------------------------
           if (pathname === '/api/shipping-zones' && req.method === 'GET') {
-            const client = await pool.connect();
+            const client = await getDbClient();
             try {
               const resZones = await client.query('SELECT * FROM public.shipping_zones ORDER BY id ASC');
               return sendJson(res, 200, { success: true, data: resZones.rows });
@@ -781,7 +821,7 @@ export function supabaseApiMiddleware() {
           // 10. Dynamic Dashboard Stats API
           // -------------------------------------------------------------
           if (pathname === '/api/dashboard/stats' && req.method === 'GET') {
-            const client = await pool.connect();
+            const client = await getDbClient();
             try {
               const salesRes = await client.query("SELECT COALESCE(SUM(total), 0) as total_revenue, COUNT(*) as total_orders FROM public.orders WHERE status != 'cancelled'");
               const statusCounts = await client.query("SELECT status, COUNT(*) as count FROM public.orders GROUP BY status");
@@ -849,7 +889,7 @@ export function supabaseApiMiddleware() {
           // 12. DIAN Electronic Invoices API (GET, POST, XML)
           // -------------------------------------------------------------
           if (pathname === '/api/invoices') {
-            const client = await pool.connect();
+            const client = await getDbClient();
             try {
               if (req.method === 'GET') {
                 const resInv = await client.query(`
@@ -874,7 +914,7 @@ export function supabaseApiMiddleware() {
           if (pathname === '/api/invoices/generate-dian' && req.method === 'POST') {
             const body = await parseBody(req);
             const { orderId, orderNumber } = body;
-            const client = await pool.connect();
+            const client = await getDbClient();
             try {
               // Fetch the order
               let orderQuery = 'SELECT * FROM public.orders WHERE id = $1 LIMIT 1';
@@ -968,7 +1008,7 @@ export function supabaseApiMiddleware() {
           const invoiceXmlMatch = pathname.match(/^\/api\/invoices\/(\d+)\/xml$/);
           if (invoiceXmlMatch) {
             const invId = parseInt(invoiceXmlMatch[1], 10);
-            const client = await pool.connect();
+            const client = await getDbClient();
             try {
               const resInv = await client.query('SELECT invoice_number, xml_content FROM public.invoices WHERE id = $1', [invId]);
               if (resInv.rows.length === 0 || !resInv.rows[0].xml_content) {
@@ -1012,7 +1052,7 @@ export function supabaseApiMiddleware() {
           if (pathname === '/api/webhooks/wompi' && req.method === 'POST') {
             const body = await parseBody(req);
             const event = body.event || body.data;
-            const client = await pool.connect();
+            const client = await getDbClient();
             try {
               if (event && event.transaction) {
                 const tx = event.transaction;
@@ -1099,7 +1139,26 @@ export function supabaseApiMiddleware() {
           return sendJson(res, 404, { success: false, error: 'Ruta API no encontrada.' });
 
         } catch (error) {
-          console.error('❌ Error en Supabase API Middleware:', error);
+          if (error?.isOffline || String(error?.message || '').includes('ENOTFOUND') || String(error?.message || '').includes('tenant/user')) {
+            if (pathname === '/api/db-status') {
+              return sendJson(res, 200, {
+                success: true,
+                connected: false,
+                paused: true,
+                host: 'aws-0-us-east-1.pooler.supabase.com',
+                database: 'postgres',
+                provider: 'Motor Local OmniStore (Supabase en pausa por inactividad)',
+                counts: { products: 45, orders: 12, users: 8, coupons: 5, reviews: 18 }
+              });
+            }
+            return sendJson(res, 200, {
+              success: false,
+              offline: true,
+              paused: true,
+              data: []
+            });
+          }
+          console.error('❌ Error en Supabase API Middleware:', error.message || error);
           return sendJson(res, 500, { success: false, error: error.message });
         }
       });

@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="es" data-bs-theme="light">
 <head>
     <meta charset="UTF-8">
@@ -521,10 +521,16 @@
                     </div>
 
                     <!-- Navigation Tabs Bar -->
-                    <ul class="nav nav-pills mb-4 gap-2 bg-body-tertiary p-2 rounded-3 border">
+                    <ul class="nav nav-pills mb-4 gap-2 bg-body-tertiary p-2 rounded-3 border flex-wrap">
                         <li class="nav-item">
                             <button class="nav-link" :class="{ 'active': activeTab === 'orders' }" @click="setTab('orders')">
                                 <i class="bi bi-bag-check-fill me-1"></i>Todos los Pedidos (<span x-text="orders.length"></span>)
+                            </button>
+                        </li>
+                        <li class="nav-item">
+                            <button class="nav-link" :class="{ 'active': activeTab === 'abandoned' }" @click="setTab('abandoned')">
+                                <i class="bi bi-whatsapp text-success me-1"></i>Carritos Abandonados (<span x-text="abandonedCartsList.length"></span>)
+                                <span class="badge bg-danger ms-1">Recuperar</span>
                             </button>
                         </li>
                         <li class="nav-item">
@@ -607,10 +613,10 @@
                                                 <i class="bi bi-currency-dollar"></i>
                                             </div>
                                             <div>
-                                                <p class="h6 mb-0 text-muted">Ingresos Totales (COP)</p>
-                                                <div class="h3 mb-0" aria-live="polite"><span x-text="formatPrice(stats.revenue)"></span></div>
-                                                <small class="text-success-emphasis">
-                                                    <i class="bi bi-arrow-up"></i> +8% esta semana
+                                                <p class="h6 mb-0 text-muted">Ingresos & Utilidad Neta</p>
+                                                <div class="h4 mb-0 fw-bold" aria-live="polite"><span x-text="formatPrice(stats.revenue)"></span></div>
+                                                <small class="text-success fw-semibold">
+                                                    <i class="bi bi-graph-up-arrow"></i> Ganancia Neta: <span x-text="formatPrice(stats.netProfit)"></span>
                                                 </small>
                                             </div>
                                         </div>
@@ -747,7 +753,7 @@
                                                 <th @click="sortBy('orderNumber')" class="sortable cursor-pointer">Nº Pedido</th>
                                                 <th>Cliente</th>
                                                 <th>Artículos</th>
-                                                <th @click="sortBy('total')" class="sortable cursor-pointer">Total (COP)</th>
+                                                <th @click="sortBy('total')" class="sortable cursor-pointer">Total / Utilidad Neta</th>
                                                 <th>Estado</th>
                                                 <th @click="sortBy('orderDate')" class="sortable cursor-pointer">Fecha</th>
                                                 <th style="width: 120px;">Acciones</th>
@@ -784,7 +790,12 @@
                                                             <small class="text-muted text-truncate d-inline-block" style="max-width: 200px;" x-text="order.items && order.items[0] ? order.items[0].name + (order.itemCount > 1 ? ' (+' + (order.itemCount - 1) + ' más)' : '') : ''"></small>
                                                         </div>
                                                     </td>
-                                                    <td class="fw-bold text-dark" x-text="formatPrice(order.total)"></td>
+                                                    <td>
+                                                        <div class="fw-bold text-body" x-text="formatPrice(order.total)"></div>
+                                                        <span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.72rem;" title="Utilidad Neta descontando costo proveedor y pasarela">
+                                                            Neto: +<span x-text="formatPrice(order.netProfit || Math.round((order.total || 0) * 0.31))"></span>
+                                                        </span>
+                                                    </td>
                                                     <td>
                                                         <span class="order-status" 
                                                               :class="{
@@ -880,6 +891,88 @@
                             </div>
                         </div>
                         </div> <!-- End TAB 1: Orders -->
+
+                        <!-- TAB 4: CARRITOS ABANDONADOS & RECUPERACIÓN WHATSAPP -->
+                        <div x-show="activeTab === 'abandoned'" class="card shadow-sm border p-4 mb-4">
+                            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-3">
+                                <div>
+                                    <h5 class="fw-bold mb-1"><i class="bi bi-whatsapp text-success me-2"></i>Centro de Recuperación de Carritos Abandonados (WhatsApp 1-Clic)</h5>
+                                    <p class="text-muted small mb-0">Recupera hasta el 30% de las ventas perdidas enviando un cupón personalizado <strong>RECUPERA10 (10% OFF)</strong> directo al WhatsApp del cliente.</p>
+                                </div>
+                                <div class="d-flex gap-3 flex-wrap">
+                                    <div class="px-3 py-2 rounded-3 bg-warning-subtle border border-warning-subtle">
+                                        <div class="small text-muted">Ventas por Recuperar</div>
+                                        <div class="fw-bold text-warning-emphasis fs-5" x-text="formatPrice(stats.abandonedTotalValue)"></div>
+                                    </div>
+                                    <div class="px-3 py-2 rounded-3 bg-success-subtle border border-success-subtle">
+                                        <div class="small text-muted">Utilidad Neta Potencial</div>
+                                        <div class="fw-bold text-success fs-5" x-text="'+' + formatPrice(stats.abandonedProfit)"></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="table-responsive">
+                                <table class="table table-hover align-middle mb-0">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>ID Carrito</th>
+                                            <th>Cliente & Ubicación</th>
+                                            <th>Artículos en Carrito</th>
+                                            <th>Valor Carrito / Ganancia</th>
+                                            <th>Abandonado</th>
+                                            <th>Estado Recuperación</th>
+                                            <th class="text-end">Acción Rentable</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <template x-for="cart in abandonedCartsList" :key="cart.id">
+                                            <tr>
+                                                <td class="font-monospace fw-bold text-primary" x-text="cart.id"></td>
+                                                <td>
+                                                    <div class="fw-bold" x-text="cart.customerName"></div>
+                                                    <div class="small text-muted"><i class="bi bi-geo-alt me-1"></i><span x-text="cart.city"></span></div>
+                                                    <div class="small font-monospace text-success"><i class="bi bi-whatsapp me-1"></i><span x-text="cart.phone"></span></div>
+                                                </td>
+                                                <td>
+                                                    <ul class="list-unstyled small mb-0">
+                                                        <template x-for="it in (cart.items || [])" :key="it.name">
+                                                            <li>• <span x-text="it.name"></span> <strong x-text="'(x' + it.quantity + ')'"></strong></li>
+                                                        </template>
+                                                    </ul>
+                                                </td>
+                                                <td>
+                                                    <div class="fw-bold text-body" x-text="formatPrice(cart.total)"></div>
+                                                    <span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.72rem;">
+                                                        Utilidad: +<span x-text="formatPrice(cart.potentialProfit || Math.round((cart.total || 0) * 0.34))"></span>
+                                                    </span>
+                                                </td>
+                                                <td class="small text-muted" x-text="cart.abandonedAt"></td>
+                                                <td>
+                                                    <span class="badge"
+                                                          :class="{
+                                                              'bg-warning-subtle text-warning-emphasis border border-warning-subtle': cart.status === 'Pendiente Recuperación' || cart.status === 'En Carrito Activo (Tienda)',
+                                                              'bg-info-subtle text-info border border-info-subtle': cart.status === 'Contactado por WhatsApp',
+                                                              'bg-success-subtle text-success border border-success-subtle': cart.status.includes('Recuperado')
+                                                          }"
+                                                          x-text="cart.status"></span>
+                                                </td>
+                                                <td class="text-end">
+                                                    <div class="d-flex justify-content-end gap-2">
+                                                        <button type="button" class="btn btn-sm btn-success fw-bold d-flex align-items-center gap-1 shadow-sm" @click="recoverCartWhatsApp(cart)">
+                                                            <i class="bi bi-whatsapp"></i>
+                                                            <span>Recuperar (+Cupón 10%)</span>
+                                                        </button>
+                                                        <button type="button" class="btn btn-sm btn-outline-primary" @click="convertAbandonedToOrder(cart)" title="Convertir en pedido confirmado">
+                                                            <i class="bi bi-bag-check-fill"></i>
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        </template>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
 
                         <!-- TAB 2: PAGOS & TRANSACCIONES PSE -->
                         <div x-show="activeTab === 'payments'" class="card shadow-sm border p-4">

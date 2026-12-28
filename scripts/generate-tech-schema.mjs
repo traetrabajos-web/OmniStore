@@ -3,11 +3,12 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import pg from 'pg';
 import { INITIAL_CATALOG } from '../src-modern/scripts/utils/store-data.js';
+import { requireConnectionString } from './load-env.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const connectionString = 'postgresql://postgres.hbxxwodvhqkzfktldkbi:Luz7Noche*2025@aws-0-us-east-1.pooler.supabase.com:5432/postgres';
+const connectionString = requireConnectionString();
 
 function escapeSql(str) {
   if (str === null || str === undefined) return 'NULL';
