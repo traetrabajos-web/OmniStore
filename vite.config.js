@@ -73,12 +73,13 @@ export default defineConfig({
   server: {
     port: 3000,
     open: '/marketplace.html',
-    // Enable CORS for development
-    cors: true,
+    // Otros sitios web no pueden leer este servidor desde el navegador
+    cors: false,
   },
 
   preview: {
     port: 4173,
+    cors: false,
     open: '/marketplace.html',
   },
 

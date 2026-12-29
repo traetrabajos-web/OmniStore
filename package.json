@@ -55,6 +55,9 @@
     "icons": "node scripts/generate-icon-subset.mjs",
     "db:migrate": "node scripts/init-db.mjs",
     "db:status": "node scripts/db-status.mjs",
+    "security:setup": "node scripts/security-setup.mjs",
+    "security:db": "node scripts/security-db.mjs",
+    "test:security": "node scripts/security-test.mjs",
     "hero": "node scripts/hero-screenshot.mjs",
     "social": "node scripts/social-preview.mjs",
     "check": "npm run lint && npm run format:check",
@@ -75,6 +78,7 @@
     "apexcharts": "^7.1.0",
     "bootstrap": "^5.3.8",
     "bootstrap-icons": "^1.13.1",
+    "dompurify": "^3.5.2",
     "pg": "^8.23.0",
     "prismjs": "^1.30.0",
     "sweetalert2": "^11.26.25"

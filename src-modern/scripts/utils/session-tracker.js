@@ -2,6 +2,7 @@
 // OmniStore - Real-time Session, Geolocation & Security Audit Tracker
 // ==============================================================================
 
+import DOMPurify from 'dompurify';
 import Swal from 'sweetalert2';
 
 const SESSIONS_STORAGE_KEY = 'omnistore_active_sessions';
@@ -521,7 +522,7 @@ export function initTopBarNotifications() {
         </li>
       `).join('');
 
-      menu.innerHTML = `
+      menu.innerHTML = DOMPurify.sanitize(`
         <li class="px-3 py-2 d-flex justify-content-between align-items-center border-bottom border-secondary-subtle bg-body-tertiary">
           <h6 class="dropdown-header p-0 m-0 fw-bold text-body">Notificaciones del Sistema</h6>
           <span class="badge bg-primary-subtle text-primary border border-primary-subtle">${unreadCount} nuevas</span>
@@ -534,7 +535,7 @@ export function initTopBarNotifications() {
             <i class="bi bi-shield-check me-1"></i>Ver Centro de Seguridad y Accesos
           </a>
         </li>
-      `;
+      `);
     });
   }
 

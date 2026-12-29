@@ -3,7 +3,7 @@
 // Stale-While-Revalidate caching for static assets, Network-First for APIs
 // ==============================================================================
 
-const CACHE_NAME = 'omnistore-v1.0.0';
+const CACHE_NAME = 'omnistore-v1.1.0';
 const STATIC_ASSETS = [
   './',
   './marketplace.html',

@@ -4,6 +4,9 @@
 // ==============================================================================
 
 import { getUsersList, saveUsersList } from './store-data.js';
+import { ROLE_DEFAULT_PERMISSIONS, resolvePermissions, userCan } from './role-permissions.js';
+
+export { ROLE_DEFAULT_PERMISSIONS };
 
 const SESSION_STORAGE_KEY = 'omnistore_user_session';
 
@@ -211,64 +214,6 @@ export const MODULES_PERMISSIONS_CONFIG = [
 ];
 
 /**
- * Default permission templates based on user role
- */
-export const ROLE_DEFAULT_PERMISSIONS = {
-  admin: ['*'], // SuperAdmin has wildcard full access to all features
-  
-  vendor: [
-    'dashboard.view',
-    'pos.view',
-    'pos.create_sale',
-    'pos.print_ticket',
-    'products.view',
-    'products.create',
-    'products.edit',
-    'products.kardex',
-    'products.suppliers',
-    'products.export',
-    'orders.view',
-    'orders.edit_status',
-    'orders.shipping',
-    'orders.export',
-    'messages.view',
-    'messages.send',
-    'calendar.view',
-    'calendar.manage',
-    'help.view',
-    'help.tickets'
-  ],
-
-  support: [
-    'dashboard.view',
-    'orders.view',
-    'users.view',
-    'users.reviews',
-    'messages.view',
-    'messages.send',
-    'calendar.view',
-    'help.view',
-    'help.tickets'
-  ],
-
-  accountant: [
-    'dashboard.view',
-    'orders.view',
-    'orders.payments',
-    'orders.export',
-    'reports.view',
-    'reports.dian',
-    'reports.export',
-    'help.view'
-  ],
-
-  customer: [
-    'marketplace.view',
-    'help.view'
-  ]
-};
-
-/**
  * Returns a flat array of all permission IDs available in the system
  */
 export function getAllAvailablePermissionIds() {
@@ -287,20 +232,7 @@ export function getAllAvailablePermissionIds() {
  * Otherwise, falls back to the role's default permission template.
  */
 export function getUserPermissions(user) {
-  if (!user) return [];
-  
-  // SuperAdmin role always has complete access
-  if (user.role === 'admin') {
-    return ['*'];
-  }
-
-  // If user has custom individual permissions configured by the admin
-  if (Array.isArray(user.permissions) && user.permissions.length > 0) {
-    return user.permissions;
-  }
-
-  // Fallback to role-based template
-  return ROLE_DEFAULT_PERMISSIONS[user.role] || [];
+  return resolvePermissions(user);
 }
 
 /**
@@ -310,18 +242,7 @@ export function getUserPermissions(user) {
  * @returns {boolean}
  */
 export function hasPermission(permissionId, user = getActiveSessionUser()) {
-  if (!user) return false;
-  if (user.role === 'admin') return true;
-
-  const permissions = getUserPermissions(user);
-  if (permissions.includes('*')) return true;
-  if (permissions.includes(permissionId)) return true;
-
-  // Check module level wildcard e.g. 'products.*'
-  const moduleName = permissionId.split('.')[0];
-  if (permissions.includes(`${moduleName}.*`)) return true;
-
-  return false;
+  return Boolean(user) && userCan(user, permissionId);
 }
 
 /**
@@ -361,8 +282,8 @@ export function canAccessPage(pageName, user = getActiveSessionUser()) {
   );
 
   if (!mod) {
-    // Unknown page, allow by default if admin or view permission
-    return true;
+    // Páginas de ejemplo de la plantilla (formularios, elementos): solo personal
+    return user.role !== 'customer';
   }
 
   // Check view action for that module

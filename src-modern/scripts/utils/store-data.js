@@ -9,11 +9,9 @@ import {
   fetchProductsSupabase,
   upsertProductSupabase,
   deleteProductSupabase,
-  fetchOrdersSupabase,
-  insertOrderSupabase,
-  updateOrderStatusSupabase,
   initSupabaseRealtime
 } from './supabase.js';
+import { userCan } from './role-permissions.js';
 
 export const CATEGORY_DEFAULT_IMAGES = {
   electronics: 'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=600&auto=format&fit=crop&q=80',
@@ -1653,6 +1651,8 @@ let isSyncing = false;
 export async function initSupabaseDataSync() {
   if (typeof window === 'undefined' || isSyncing) return;
   isSyncing = true;
+  const session = JSON.parse(localStorage.getItem('omnistore_user_session') || 'null');
+  const canSee = (permission) => Boolean(session) && userCan(session, permission);
 
   try {
     // 1. Products Catalog from PostgreSQL
@@ -1695,23 +1695,17 @@ export async function initSupabaseDataSync() {
     }
 
     // 2. Orders from PostgreSQL
-    const ordRes = await fetch('/api/orders').catch(() => null);
+    const ordRes = session ? await fetch('/api/orders').catch(() => null) : null;
     if (ordRes && ordRes.ok) {
       const ordJson = await ordRes.json();
       if (ordJson.success && Array.isArray(ordJson.data) && ordJson.data.length > 0) {
         localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(ordJson.data));
         window.dispatchEvent(new CustomEvent('omnistore:orders-updated', { detail: ordJson.data }));
       }
-    } else if (isSupabaseConnected()) {
-      const remoteOrders = await fetchOrdersSupabase();
-      if (remoteOrders && remoteOrders.length > 0) {
-        localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(remoteOrders));
-        window.dispatchEvent(new CustomEvent('omnistore:orders-updated', { detail: remoteOrders }));
-      }
     }
 
     // 3. Users & Team Accounts from PostgreSQL
-    const userRes = await fetch('/api/users').catch(() => null);
+    const userRes = canSee('users.view') ? await fetch('/api/users').catch(() => null) : null;
     if (userRes && userRes.ok) {
       const userJson = await userRes.json();
       if (userJson.success && Array.isArray(userJson.data) && userJson.data.length > 0) {
@@ -1755,10 +1749,6 @@ export async function initSupabaseDataSync() {
         (updatedProducts) => {
           localStorage.setItem(CATALOG_STORAGE_KEY, JSON.stringify(updatedProducts));
           window.dispatchEvent(new CustomEvent('omnistore:catalog-updated', { detail: updatedProducts }));
-        },
-        (updatedOrders) => {
-          localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(updatedOrders));
-          window.dispatchEvent(new CustomEvent('omnistore:orders-updated', { detail: updatedOrders }));
         }
       );
     }
@@ -1773,6 +1763,9 @@ if (typeof window !== 'undefined') {
   setTimeout(() => {
     initSupabaseDataSync();
   }, 50);
+
+  // Si el servidor rechazó un cambio, se recuperan los datos verdaderos
+  window.addEventListener('omnistore:server-rejected', () => initSupabaseDataSync());
 
   window.addEventListener('omnistore:supabase-status', (e) => {
     if (e.detail?.connected) {
@@ -2081,6 +2074,8 @@ export function createStoreOrder(checkoutForm, cartItems, totalAmount, appliedCo
       phone: checkoutForm.phone || '+57 310 000 0000'
     },
     items: cartItems.map(item => ({
+      id: item.id,
+      sku: item.sku,
       name: item.name,
       quantity: item.quantity,
       price: item.price,
@@ -2143,11 +2138,7 @@ export function createStoreOrder(checkoutForm, cartItems, totalAmount, appliedCo
         note: `Orden de compra #${orderNum}`
       });
 
-      fetch(`/api/products/${prod.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(prod)
-      }).catch(() => {});
+      // El servidor descuenta el inventario al registrar el pedido
     }
   });
   if (catalogUpdated) {
@@ -2208,16 +2199,12 @@ export function createStoreOrder(checkoutForm, cartItems, totalAmount, appliedCo
       shippingCity: newOrder.shippingCity,
       shippingZip: newOrder.shippingZip,
       paymentMethod: newOrder.paymentMethod,
-      itemCount: newOrder.itemCount,
+      couponCode: newOrder.appliedCoupon,
+      channel: checkoutForm.channel,
       total: newOrder.total,
-      status: newOrder.status,
       items: newOrder.items
     })
   }).catch(() => {});
-
-  if (isSupabaseConnected()) {
-    insertOrderSupabase(newOrder).catch(() => {});
-  }
 
   return newOrder;
 }
@@ -2239,9 +2226,11 @@ export function updateOrderStatus(orderId, newStatus) {
       saveShippingGuidesList(guides);
     }
 
-    if (isSupabaseConnected()) {
-      updateOrderStatusSupabase(orderId, newStatus).catch(() => {});
-    }
+    fetch(`/api/orders/${orderId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: newStatus })
+    }).catch(() => {});
 
     return order;
   }
@@ -2252,6 +2241,9 @@ export function deleteOrder(orderId) {
   const orders = getOrdersList();
   const filtered = orders.filter(o => o.id !== orderId);
   saveOrdersList(filtered);
+
+  fetch(`/api/orders/${orderId}`, { method: 'DELETE' }).catch(() => {});
+
   return filtered;
 }
 
@@ -2277,7 +2269,9 @@ export function getUsersList() {
 
 export function saveUsersList(users) {
   try {
-    localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(users));
+    // Las contraseñas nunca se guardan en el navegador
+    const hidden = (key, value) => (key === 'password' || key === 'password_hash' ? undefined : value);
+    localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(users, hidden));
     window.dispatchEvent(new CustomEvent('omnistore:users-updated', { detail: users }));
   } catch (e) {
     console.error('Error saving users list:', e);

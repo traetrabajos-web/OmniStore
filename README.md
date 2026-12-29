@@ -106,13 +106,15 @@ OmniStore/
 
 ## 🔑 Credenciales y Cuentas de Acceso
 
-El sistema incluye cuentas preconfiguradas con diferentes niveles de autorización para pruebas inmediatas:
+No hay contraseñas predeterminadas. Cada instalación genera las suyas:
 
-| Rol | Correo Electrónico | Contraseña | Vista por Defecto | Permisos |
-| :--- | :--- | :--- | :--- | :--- |
-| **Super Administrador** | `admin@omnistore.com` | `Admin*2026` | `index.html` | Acceso total e irrestricto a todos los módulos y seguridad. |
-| **Vendedor / Cajero** | `vendor@omnistore.com` | `Vendor*2026` | `orders.html` | Acceso a Pedidos, Catálogo, POS, Mensajería y Soporte. |
-| **Cliente** | `cliente@omnistore.com` | `Cliente*2026` | `marketplace.html` | Acceso exclusivo al Marketplace, Carrito y Mis Pedidos. |
+| Comando | Qué hace |
+| :--- | :--- |
+| `npm run security:setup` | Crea la firma de las sesiones y tres cuentas locales (administrador, vendedor y cliente) que funcionan aunque la base de datos esté en pausa. Muestra las contraseñas una sola vez. |
+| `npm run security:db` | Cierra el acceso público de Supabase, cifra las contraseñas guardadas y reemplaza las de ejemplo. |
+| `npm run test:security` | Con el servidor encendido, comprueba que ninguna ruta privada responda sin iniciar sesión. |
+
+El servidor decide los permisos en cada petición (`server/security.js`); lo que se ve u oculta en pantalla es solo comodidad.
 
 ---
 

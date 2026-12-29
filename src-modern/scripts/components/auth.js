@@ -6,8 +6,9 @@
 // two-factor and lock-screen. Each is registered under the exact name its
 // markup calls in `x-data`.
 //
-// These are demo flows: nothing is sent anywhere and no credential is checked.
-// `submit()` validates, shows a pending state for a beat, then routes on. Every
+// Login, registro y pantalla de bloqueo se validan en el servidor. Recuperar
+// contraseña y el código de dos pasos siguen siendo demostraciones: necesitan un
+// servicio de correo o SMS y no dan acceso a nada. Every
 // timer is tracked and cleared in `destroy()` so a fast navigation cannot leave
 // a callback running against a torn-down scope.
 //
@@ -15,9 +16,20 @@
 
 import Alpine from 'alpinejs';
 import { scorePassword } from '../utils/password-strength.js';
-import { loginUser, registerUser, DEMO_ACCOUNTS } from '../utils/auth-service.js';
+import { getCurrentUser, loginUser, registerUser } from '../utils/auth-service.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Solo se vuelve a páginas de esta tienda: evita enlaces que lleven a sitios falsos. */
+function isOwnPage(target) {
+  if (!target) return false;
+  try {
+    const url = new URL(target, window.location.href);
+    return url.origin === window.location.origin && /\.html$/.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
 
 /** Pending-state duration for the simulated round trip. */
 const SUBMIT_DELAY_MS = 500;
@@ -90,23 +102,11 @@ document.addEventListener('alpine:init', () => {
   // ── Login ───────────────────────────────────────────────────────────────
   Alpine.data('loginForm', () =>
     compose(timers(), passwordField(), {
-      form: { email: 'admin@omnistore.com', password: 'Admin*2026', remember: true },
+      form: { email: '', password: '', remember: false },
       errors: {},
       submitting: false,
       failed: false,
       errorMessage: 'Credenciales inválidas. Verifica tu correo y contraseña.',
-      demoAccounts: DEMO_ACCOUNTS,
-
-      quickFill(role) {
-        const found = DEMO_ACCOUNTS.find((a) => a.role === role);
-        if (found) {
-          this.form.email = found.email;
-          this.form.password = found.password;
-          this.errors = {};
-          this.failed = false;
-        }
-      },
-
       validate() {
         const errors = {};
         if (!this.form.email) errors.email = 'Introduce tu correo electrónico.';
@@ -133,8 +133,8 @@ document.addEventListener('alpine:init', () => {
           if (result.success) {
             const urlParams = new URLSearchParams(window.location.search);
             const redirectParam = urlParams.get('redirect');
-            if (redirectParam && result.user?.role !== 'customer') {
-              window.location.href = decodeURIComponent(redirectParam);
+            if (isOwnPage(redirectParam) && result.user?.role !== 'customer') {
+              window.location.href = redirectParam;
             } else {
               window.location.href = result.redirectUrl || './index.html';
             }
@@ -187,7 +187,6 @@ document.addEventListener('alpine:init', () => {
             name: this.form.name,
             email: this.form.email,
             password: this.form.password,
-            role: 'customer'
           });
           this.submitting = false;
 
@@ -369,17 +368,17 @@ document.addEventListener('alpine:init', () => {
       error: '',
       submitting: false,
 
-      submit() {
+      async submit() {
         if (!this.form.password) {
-          this.error = 'Enter your password to unlock.';
+          this.error = 'Escribe tu contraseña para desbloquear.';
           return;
         }
         this.error = '';
         this.submitting = true;
-        this.later(() => {
-          this.submitting = false;
-          window.location.href = './index.html';
-        }, SUBMIT_DELAY_MS);
+        const result = await loginUser(getCurrentUser()?.email, this.form.password, false);
+        this.submitting = false;
+        if (result.success) window.location.href = result.redirectUrl;
+        else this.error = result.error;
       },
     })
   );

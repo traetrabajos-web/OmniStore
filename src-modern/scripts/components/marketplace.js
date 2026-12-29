@@ -831,11 +831,9 @@ document.addEventListener('alpine:init', () => {
       const allOrders = getOrdersList();
       if (!this.currentUser) return [];
       const userEmail = (this.currentUser.email || '').toLowerCase().trim();
-      const userOrders = allOrders.filter(o => 
+      return allOrders.filter(o =>
         o.customer && o.customer.email && o.customer.email.toLowerCase().trim() === userEmail
       );
-      // If user is a demo or newly registered customer with no specific email match yet, show all sample orders for demo ease
-      return userOrders.length > 0 ? userOrders : allOrders;
     },
 
     viewOrderDetail(order) {

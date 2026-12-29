@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS public.users (
     department TEXT NOT NULL DEFAULT 'Bolívar',
     country TEXT NOT NULL DEFAULT 'Colombia',
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'pending', 'suspended')),
-    last_login TIMESTAMPTZ
+    last_login TIMESTAMPTZ,
+    permissions JSONB NOT NULL DEFAULT '[]'::jsonb
 );
 
 -- ==============================================================================
@@ -381,19 +382,8 @@ ALTER TABLE public.inventory_movements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.support_tickets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.store_settings ENABLE ROW LEVEL SECURITY;
 
--- Políticas de acceso universales
-DO $$
-DECLARE
-    t text;
-BEGIN
-    FOR t IN 
-        SELECT table_name FROM information_schema.tables 
-        WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
-    LOOP
-        EXECUTE format('DROP POLICY IF EXISTS "Permitir acceso publico %I" ON public.%I', t, t);
-        EXECUTE format('CREATE POLICY "Permitir acceso publico %I" ON public.%I FOR ALL USING (true) WITH CHECK (true)', t, t);
-    END LOOP;
-END $$;
+-- Sin políticas, nadie entra con la clave pública de Supabase. El acceso del
+-- público (solo catálogo) se define en supabase-seguridad.sql: npm run security:db
 
 -- ==============================================================================
 -- 20. HABILITAR REALTIME (WebSockets en vivo para Supabase)
@@ -402,14 +392,7 @@ DO $$
 BEGIN
     BEGIN
         ALTER PUBLICATION supabase_realtime ADD TABLE 
-            public.products, 
-            public.orders, 
-            public.order_items, 
-            public.cart_items, 
-            public.reviews, 
-            public.users, 
-            public.coupons, 
-            public.shipments;
+            public.products;
     EXCEPTION
         WHEN duplicate_object THEN NULL;
     END;
@@ -484,7 +467,7 @@ VALUES
 (
     'Alejandro Morales (SuperAdmin)',
     'admin@omnistore.com',
-    'Admin*2026',
+    '!',
     'admin',
     './assets/images/avatar-placeholder.svg',
     '+57 (310) 845-9210',
@@ -500,7 +483,7 @@ VALUES
 (
     'Sofía Valenzuela (Store Manager)',
     'vendor@omnistore.com',
-    'Vendor*2026',
+    '!',
     'vendor',
     './assets/images/avatar-placeholder.svg',
     '+57 (315) 720-4491',
@@ -516,7 +499,7 @@ VALUES
 (
     'Carlos Mendoza (Cliente)',
     'cliente@omnistore.com',
-    'Cliente*2026',
+    '!',
     'customer',
     './assets/images/avatar-placeholder.svg',
     '+57 (301) 630-1845',
@@ -532,7 +515,7 @@ VALUES
 (
     'Valeria Restrepo',
     'valeria.restrepo@gmail.com',
-    'Valeria*2026',
+    '!',
     'customer',
     './assets/images/avatar-placeholder.svg',
     '+57 (318) 492-3301',
@@ -546,8 +529,6 @@ VALUES
     'active'
 )
 ON CONFLICT (email) DO UPDATE SET
-    password_hash = EXCLUDED.password_hash,
-    role = EXCLUDED.role,
     name = EXCLUDED.name,
     city = EXCLUDED.city,
     department = EXCLUDED.department;

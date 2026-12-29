@@ -1,7 +1,7 @@
 import Alpine from 'alpinejs';
 import Swal from 'sweetalert2';
 import { createSearchComponent } from '../utils/search-component.js';
-import { getCurrentUser, updateCurrentUserSession, logoutUser, DEMO_ACCOUNTS } from '../utils/auth-service.js';
+import { getCurrentUser, updateCurrentUserSession, logoutUser, changePassword } from '../utils/auth-service.js';
 import { hasPermission } from '../utils/permissions-service.js';
 import {
   getStoreSettings,
@@ -237,9 +237,6 @@ document.addEventListener('alpine:init', () => {
         // Clean user name if it contains role suffix
         let cleanName = (user.name || 'Alejandro Morales').replace(/\s*\((SuperAdmin|Store Manager|Cliente|Vendedor|Admin|Cajero\s*\d*)\)/gi, '').trim();
 
-        // Retrieve current active password
-        const activePassword = user.password || user.password_hash || (user.email === 'admin@omnistore.com' ? 'Admin*2026' : (user.role === 'vendor' ? 'Vendor*2026' : 'Cliente*2026'));
-
         this.profileForm = {
           id: user.id || null,
           name: cleanName,
@@ -255,9 +252,6 @@ document.addEventListener('alpine:init', () => {
           status: user.status || 'active',
           joinDate: user.joinDate || '2026-01-15'
         };
-
-        // Populate current active password in the form so it is verifiable & accessible
-        this.passwordForm.currentPassword = activePassword;
       }
     },
 
@@ -295,6 +289,12 @@ document.addEventListener('alpine:init', () => {
         return;
       }
 
+      if (this.profileForm.email.trim().toLowerCase() !== (this.currentUser?.email || '').toLowerCase()) {
+        this.profileForm.email = this.currentUser?.email || '';
+        this.showNotification('Por seguridad, el correo de acceso no se puede cambiar desde aquí', 'error');
+        return;
+      }
+
       this.isSavingProfile = true;
       try {
         const updated = await updateCurrentUserSession({
@@ -305,8 +305,7 @@ document.addEventListener('alpine:init', () => {
           department: this.profileForm.department.trim(),
           address: this.profileForm.address.trim(),
           bio: this.profileForm.bio.trim(),
-          avatar: this.profileForm.avatar,
-          password: this.passwordForm.currentPassword || this.currentUser?.password
+          avatar: this.profileForm.avatar
         });
 
         this.currentUser = updated;
@@ -332,11 +331,12 @@ document.addEventListener('alpine:init', () => {
     async changeUserPassword() {
       const { currentPassword, newPassword, confirmPassword } = this.passwordForm;
       if (!currentPassword) {
-        this.showNotification('Ingresa o verifica tu contraseña actual', 'error');
+        this.showNotification('Ingresa tu contraseña actual', 'error');
         return;
       }
-      if (!newPassword || newPassword.length < 6) {
-        this.showNotification('La nueva contraseña debe tener al menos 6 caracteres', 'error');
+      const minLength = this.currentUser?.role === 'customer' ? 8 : 12;
+      if (!newPassword || newPassword.length < minLength) {
+        this.showNotification(`La nueva contraseña debe tener al menos ${minLength} caracteres`, 'error');
         return;
       }
       if (newPassword !== confirmPassword) {
@@ -346,33 +346,17 @@ document.addEventListener('alpine:init', () => {
 
       this.isChangingPassword = true;
       try {
-        const updated = await updateCurrentUserSession({
-          password: newPassword,
-          password_hash: newPassword
-        });
+        const result = await changePassword(currentPassword, newPassword);
+        if (!result.success) throw new Error(result.error);
 
-        // Update in-memory DEMO_ACCOUNTS if matching email
-        const demo = DEMO_ACCOUNTS.find(d => d.email.toLowerCase() === this.profileForm.email.toLowerCase());
-        if (demo) {
-          demo.password = newPassword;
-        }
-
-        this.currentUser = updated;
-        this.passwordForm.currentPassword = newPassword;
+        this.passwordForm.currentPassword = '';
         this.passwordForm.newPassword = '';
         this.passwordForm.confirmPassword = '';
 
         Swal.fire({
           icon: 'success',
           title: '¡Contraseña Actualizada!',
-          html: `
-            <div class="text-start py-2">
-              <p class="mb-2 text-body">Tu contraseña de acceso ha sido cambiada y sincronizada correctamente en tu cuenta.</p>
-              <div class="p-2 rounded bg-body-tertiary border border-secondary-subtle font-monospace small text-body">
-                <strong>Nueva clave activa:</strong> ${newPassword}
-              </div>
-            </div>
-          `,
+          text: 'Tus sesiones en otros dispositivos se cerraron.',
           timer: 3500,
           showConfirmButton: true,
           confirmButtonColor: '#ff6600',

@@ -42,7 +42,7 @@
                 </div>
                 <div class="d-none d-md-flex align-items-center gap-3">
                     <span class="badge bg-danger text-white py-1 px-2 border border-danger-subtle">
-                        <i class="bi bi-geo-alt-fill me-1"></i> Cartagena de Indias | COP ($)
+                        <i class="bi bi-geo-alt-fill me-1"></i> Cartagena de Indias
                     </span>
                     <span class="opacity-50">|</span>
                     <span class="text-white small opacity-90"><i class="bi bi-shield-check me-1 text-warning"></i> Compras 100% Seguras</span>
@@ -56,7 +56,7 @@
     <!-- Main Sticky Marketplace Header -->
     <header class="market-header py-2">
         <div class="container-fluid px-lg-4">
-            <div class="row align-items-center g-2">
+            <div class="row align-items-center g-2 market-header-row">
                 <!-- Brand Logo -->
                 <div class="col-6 col-lg-2 d-flex align-items-center">
                     <a href="./marketplace.html" class="brand-logo text-decoration-none">
@@ -79,7 +79,7 @@
                 </div>
 
                 <!-- Central Search Bar (AliExpress & Temu style) -->
-                <div class="col-12 col-lg-5 col-xl-5 order-3 order-lg-2">
+                <div class="col-12 col-lg-5 col-xl-5 order-3 order-lg-2 market-search-col">
                     <div class="market-search-box">
                         <div class="search-input-group">
                             <select class="category-select d-none d-sm-block" x-model="selectedCategory" aria-label="Filtrar por categoría">
@@ -107,9 +107,9 @@
                 </div>
 
                 <!-- Actions: Theme Switch, Wishlist, Mis Pedidos, User, Cart Drawer -->
-                <div class="col-6 col-lg-5 col-xl-3 order-2 order-lg-3 d-flex align-items-center justify-content-end gap-2">
-                    <!-- Theme Toggle -->
-                    <div x-data="themeSwitch">
+                <div class="col-6 col-lg-5 col-xl-3 order-2 order-lg-3 d-flex align-items-center justify-content-end gap-2 market-header-actions">
+                    <!-- Theme Toggle (en celular está dentro del menú de cuenta) -->
+                    <div x-data="themeSwitch" class="d-none d-md-block">
                         <button class="btn btn-outline-secondary border-0" 
                                 type="button" 
                                 @click="toggle()" 
@@ -124,14 +124,14 @@
                     <!-- Mis Pedidos Button -->
                     <a href="#" class="nav-action-btn d-none d-lg-flex" @click.prevent="openCustomerOrdersModal()" title="Consultar Mis Pedidos y Envíos">
                         <i class="bi bi-box-seam fs-5 text-danger"></i>
-                        <span class="d-none d-xxl-inline small fw-semibold">Mis Pedidos</span>
+                        <span class="action-label small fw-semibold">Mis Pedidos</span>
                     </a>
 
                     <!-- Wishlist Button -->
-                    <a href="#catalog-section" class="nav-action-btn" title="Lista de Deseos">
+                    <a href="#catalog-section" class="nav-action-btn d-none d-md-flex" title="Lista de Deseos">
                         <i class="bi bi-heart fs-5"></i>
                         <span class="icon-badge" x-show="wishlist.length > 0" x-text="wishlist.length"></span>
-                        <span class="d-none d-xxl-inline small fw-semibold">Favoritos</span>
+                        <span class="action-label small fw-semibold">Favoritos</span>
                     </a>
 
                     <!-- User Account Dropdown -->
@@ -176,12 +176,17 @@
                                     <li><button type="button" class="dropdown-item py-2 text-danger" @click="logout()"><i class="bi bi-box-arrow-right me-2"></i> Cerrar Sesión</button></li>
                                 </div>
                             </template>
+                            <li class="d-md-none" x-data="themeSwitch">
+                                <button type="button" class="dropdown-item py-2" @click="toggle()">
+                                    <i class="bi bi-circle-half me-2"></i> Cambiar tema
+                                </button>
+                            </li>
                         </ul>
                     </div>
 
                     <!-- OmniPuntos Wallet Pill -->
                     <button type="button" class="btn btn-warning bg-warning-subtle text-warning-emphasis border border-warning-subtle d-flex align-items-center gap-1 fw-bold px-2 py-2 rounded-3 shadow-sm" @click="openOmniPuntosModal()" title="Billetera OmniPuntos (1 Punto = $1 COP)">
-                        <span>🪙</span>
+                        <span class="coin-icon">🪙</span>
                         <span class="small" x-text="loyaltyBalance.toLocaleString('es-CO')">25.000</span>
                         <span class="d-none d-xl-inline small">Puntos</span>
                     </button>
@@ -203,7 +208,7 @@
             <div class="d-flex align-items-center justify-content-between overflow-x-auto">
                 <div class="d-flex align-items-center gap-1">
                     <div class="dropdown">
-                        <button class="nav-item-link all-categories-btn border-0 dropdown-toggle" type="button" data-bs-toggle="dropdown">
+                        <button class="nav-item-link all-categories-btn border-0 dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}'>
                             <i class="bi bi-grid-fill"></i> Todas las Categorías
                         </button>
                         <ul class="dropdown-menu shadow-lg border-0 mt-1">
@@ -229,7 +234,7 @@
                     <a href="#catalog-section" class="nav-item-link" @click="selectedCategory = 'gaming'"><i class="bi bi-controller"></i> Zona Gamer</a>
                     <a href="#official-brands" class="nav-item-link"><i class="bi bi-award"></i> Tiendas Oficiales</a>
                 </div>
-                <div class="d-none d-lg-block">
+                <div class="sub-nav-note">
                     <span class="text-success small fw-bold"><i class="bi bi-shield-check me-1"></i> Entregas en Cartagena de Indias</span>
                 </div>
             </div>

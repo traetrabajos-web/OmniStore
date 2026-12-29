@@ -170,6 +170,87 @@
     }
   }
 
+  // En escritorio el buscador ocupa solo el espacio libre; el resto conserva
+  // su ancho natural y nunca se monta encima.
+  .action-label {
+    display: none;
+    white-space: nowrap;
+
+    @media (min-width: 1600px) {
+      display: inline;
+    }
+  }
+
+  .market-header-actions {
+    white-space: nowrap;
+  }
+
+  @media (min-width: 992px) {
+    .market-header-row {
+      flex-wrap: nowrap;
+
+      > * {
+        flex: 0 0 auto;
+        width: auto;
+      }
+
+      > .market-search-col {
+        flex: 1 1 0;
+        min-width: 0;
+      }
+    }
+
+    .search-input {
+      min-width: 0;
+      text-overflow: ellipsis;
+    }
+  }
+
+  // Portátiles pequeños: el buscador se compacta (el filtro sigue en el catálogo)
+  @media (min-width: 992px) and (max-width: 1299.98px) {
+    .market-search-box .search-input-group {
+      .category-select,
+      .search-btn span {
+        display: none !important;
+      }
+
+      .search-btn {
+        flex-shrink: 0;
+        padding: 0 1rem;
+      }
+    }
+  }
+
+  @media (max-width: 767.98px) {
+    .market-header-row {
+      > .col-6 {
+        width: auto;
+        flex: 0 0 auto;
+      }
+
+      > .market-header-actions {
+        flex: 1 1 0;
+        min-width: 0;
+      }
+    }
+
+    .brand-logo {
+      font-size: 1.2rem;
+      gap: 0.35rem;
+    }
+
+    .market-header-actions .nav-action-btn {
+      padding: 0.4rem 0.25rem;
+      gap: 0.25rem;
+    }
+  }
+
+  @media (max-width: 419.98px) {
+    .coin-icon {
+      display: none;
+    }
+  }
+
   .nav-action-btn {
     display: flex;
     align-items: center;
@@ -233,6 +314,15 @@
         padding: 0.15rem 0.4rem;
         border-radius: 4px;
       }
+    }
+  }
+
+  .sub-nav-note {
+    display: none;
+    white-space: nowrap;
+
+    @media (min-width: 1700px) {
+      display: block;
     }
   }
 

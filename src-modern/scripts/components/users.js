@@ -658,12 +658,17 @@ document.addEventListener('alpine:init', () => {
             Swal.fire({
               icon: 'success',
               title: '¡Usuario Creado!',
-              text: 'El usuario fue registrado en Supabase PostgreSQL.',
-              timer: 2000,
-              showConfirmButton: false
+              text: data.temporaryPassword
+                ? `Contraseña temporal: ${data.temporaryPassword} — entrégala en privado; no se vuelve a mostrar.`
+                : 'El usuario fue registrado.',
+              confirmButtonText: 'Ya la copié',
+              allowOutsideClick: false,
+              confirmButtonColor: '#ff5722'
             });
             return;
           }
+        } else {
+          return; // el servidor lo rechazó; el aviso ya se muestra
         }
       } catch (e) {
         console.warn('API error saving user:', e);
@@ -723,7 +728,8 @@ document.addEventListener('alpine:init', () => {
 
       if (result.isConfirmed) {
         try {
-          await fetch(`/api/users/${user.id}`, { method: 'DELETE' });
+          const res = await fetch(`/api/users/${user.id}`, { method: 'DELETE' });
+          if (!res.ok) return;
         } catch {
           // Ignore
         }
@@ -739,6 +745,17 @@ document.addEventListener('alpine:init', () => {
       }
     },
 
+    /** Aplica el cambio en el servidor a cada usuario seleccionado. */
+    async sendBulk(users, method, body) {
+      for (const user of users) {
+        await fetch(`/api/users/${user.id}`, {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body: body ? JSON.stringify(body) : undefined
+        }).catch(() => {});
+      }
+    },
+
     // Bulk Operations
     async bulkAction(action) {
       if (this.selectedUsers.length === 0) {
@@ -750,14 +767,17 @@ document.addEventListener('alpine:init', () => {
       
       switch (action) {
         case 'activate':
+          await this.sendBulk(selectedUserObjects, 'PUT', { status: 'active' });
           selectedUserObjects.forEach(user => user.status = 'active');
           Swal.fire('Completado', 'Usuarios activados con éxito.', 'success');
           break;
         case 'deactivate':
+          await this.sendBulk(selectedUserObjects, 'PUT', { status: 'inactive' });
           selectedUserObjects.forEach(user => user.status = 'inactive');
           Swal.fire('Completado', 'Usuarios desactivados.', 'info');
           break;
         case 'delete':
+          await this.sendBulk(selectedUserObjects, 'DELETE');
           this.users = this.users.filter(u => !this.selectedUsers.includes(u.id));
           Swal.fire('Completado', 'Usuarios seleccionados eliminados.', 'success');
           break;

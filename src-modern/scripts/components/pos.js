@@ -488,7 +488,8 @@ function posAppFactory() {
         phone: this.customer.phone,
         address: this.customer.address,
         city: 'Cartagena de Indias',
-        paymentMethod: this.paymentMethod
+        paymentMethod: this.paymentMethod,
+        channel: 'pos'
       };
 
       const cartItemsForOrder = this.cart.map(i => ({

@@ -22,8 +22,61 @@
       color: var(--bs-body-color);
     }
 
-    .badge {
-      transform: translate(-75%, -50%) !important; // shift closer horizontally
+    // Solo el contador flotante (campana); la etiqueta de rol va en línea.
+    .badge.position-absolute {
+      transform: translate(-90%, 5%) !important;
+    }
+  }
+}
+
+// Barra superior: nada se parte en dos líneas ni se sale de la altura fija
+.admin-header .navbar-nav {
+  flex-shrink: 0;
+
+  .btn {
+    white-space: nowrap;
+  }
+
+  .marketplace-nav-btn {
+    background: linear-gradient(135deg, #ff5722 0%, #ff8c00 100%);
+  }
+
+  @media (max-width: 1599.98px) {
+    // Botones de Supabase y tienda: solo icono, el texto queda para lectores de pantalla
+    [x-data='supabaseConnection'] .btn > span,
+    .marketplace-nav-btn > span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    [x-data='supabaseConnection'] .btn > i,
+    .marketplace-nav-btn > i {
+      margin: 0;
+    }
+  }
+
+  @media (max-width: 991.98px) {
+    [data-user-role],
+    .btn > .bi-chevron-down {
+      display: none;
+    }
+
+    [data-user-avatar] {
+      margin-right: 0 !important;
+    }
+
+    .marketplace-nav-btn,
+    [x-data='supabaseConnection'] {
+      margin-right: 0 !important;
+    }
+  }
+
+  @media (max-width: 379.98px) {
+    [x-data='supabaseConnection'] {
+      display: none;
     }
   }
 }
